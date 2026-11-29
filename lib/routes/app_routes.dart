@@ -1,0 +1,10 @@
+abstract final class AppRoutes {
+  static const home = '/';
+  static const splash = '/splash';
+  static const profileSetup = '/profile-setup';
+  static const addMedicine = '/add-medicine';
+  static const medicines = '/medicines';
+  static const history = '/history';
+  static const statistics = '/statistics';
+  static const profile = '/profile';
+}
