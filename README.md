@@ -1,0 +1,251 @@
+# MedTime Plus
+
+**Your Health. Your Schedule. Your Reminder.**
+
+MedTime Plus is an **offline Android** medication reminder and tracking organiser built with Flutter. A user stores one local profile, saves medicines with several daily reminder times, receives local notifications, records doses as Taken / Missed / Skipped, reviews history and adherence, and monitors stock.
+
+> **Safety boundary:** MedTime Plus is a personal organiser, not a medical professional, prescription service or diagnostic tool. The user enters all medicine details and schedules from instructions they already have. The app never calculates a dose, recommends a medicine, or tells the user how to respond to a missed dose. Reminders are best-effort notifications and are not guaranteed or emergency alerts.
+
+---
+
+## 1. Features
+
+### Mandatory
+- One local profile created on first launch (Splash → Profile Setup → Home).
+- Add, view, edit and deactivate medicines; name, strength, type, instructions, start/end dates.
+- One or more user-entered daily reminder times per medicine.
+- Local Android notifications with permission handling and stable IDs.
+- Home dashboard with today's doses, statuses, progress, upcoming/pending count and low-stock warnings.
+- Mark doses Taken or Skipped; overdue pending doses become Missed after a documented grace window.
+- Correct a Missed dose to **Taken late** while preserving the original `scheduled_at` and storing the real `action_at`.
+- SQLite persistence across restarts; all core features work offline.
+- Searchable, date-filtered dose history.
+
+### Additional
+- Daily and 7-day adherence statistics with taken/missed/skipped counts.
+- Stock quantity, unit, dose quantity and low-stock threshold; stock is deducted only for Taken doses inside one transaction.
+- Active/Completed medicine tabs.
+- Confirmation dialogs for deactivating, late corrections and clearing local data.
+
+### Optional / not included
+Dark mode, custom notification sounds, medicine photos, chart package (`fl_chart`) and history export are intentionally out of scope for this release. The dark-appearance setting is shown as informational only.
+
+---
+
+## 2. Technology and dependencies
+
+| Package | Purpose |
+|---|---|
+| Flutter + Dart | Android UI and app logic (Material 3) |
+| `sqflite` | SQLite persistence |
+| `path` | Database file path |
+| `flutter_local_notifications` (23.0.2) | Schedule and show local notifications |
+| `timezone` | Timezone-aware `TZDateTime` scheduling |
+| `flutter_timezone` | Read the device IANA timezone at startup |
+| `cupertino_icons`, `flutter_lints` | Icons and recommended lint rules |
+
+No Firebase, backend, cloud sync, internet permission or online login is used.
+
+---
+
+## 3. Setup and build
+
+Requirements: Flutter SDK (version per `pubspec.yaml`), Android SDK, Java 17, and a physical Android device for notification testing.
+
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
+
+Clean release build:
+
+```powershell
+flutter clean
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+```
+
+**Release APK output:**
+`build/app/outputs/flutter-apk/app-release.apk`
+
+The release build currently uses the **debug signing key** so it installs directly on a test device. For Play Store distribution, generate a real upload keystore and add a `signingConfigs` block in `android/app/build.gradle.kts`.
+
+> **Build note:** `android/gradle.properties` sets `kotlin.incremental=false` and `kotlin.incremental.android=false`. This machine keeps the project on `D:` but the Pub cache on `C:`; Kotlin's incremental caches cannot span those two roots and the release build failed with a `Could not close incremental caches` error. Full recompilation avoids that cross-drive cache bug. If your environment keeps everything on one drive, these flags are harmless but optional.
+
+---
+
+## 4. Project structure
+
+```text
+lib/
+  main.dart                     App entry, MaterialApp, 5-destination shell
+  models/
+    user_model.dart             UserProfile
+    medicine_model.dart         Medicine
+    reminder_model.dart         Reminder
+    dose_log_model.dart         DoseLog
+  database/
+    database_helper.dart        Singleton, schema, foreign keys
+    database_tables.dart        Table name constants
+  services/
+    profile_service.dart        Single local profile + clear data
+    medicine_service.dart       Medicine CRUD and transactional save with reminders
+    reminder_service.dart       Reminder queries
+    notification_service.dart   Timezone, permissions, schedule/cancel/reschedule
+    dose_service.dart           Dose generation, reconciliation, Taken/Skipped/stock
+    statistics_service.dart     Daily/weekly counts and adherence
+    history_service.dart        Date-filtered joined dose history
+  screens/
+    splash_screen.dart          Init, profile check, routing
+    profile_setup_screen.dart   First-launch profile form and permission rationale
+    home_screen.dart            Dashboard and dose actions
+    add_medicine_screen.dart    Add/Edit form with validation
+    medicines_screen.dart       Active/Completed list and search
+    medicine_details_screen.dart
+    history_screen.dart         Date filter, search, late correction
+    statistics_screen.dart
+    profile_screen.dart         Profile, permission status, clear data, About
+  widgets/
+    app_header.dart             Shared AppBar
+    app_drawer.dart             Navigation drawer
+  routes/
+    app_routes.dart             Named route constants
+  utils/
+    app_colors.dart             Blueprint colour palette
+    app_theme.dart              Material 3 theme
+    app_constants.dart          Stable notification IDs, grace window, limits
+test/
+  widget_test.dart              Navigation shell smoke test
+  statistics_test.dart          Adherence formula and zero-data case
+  app_constants_test.dart       Stable ID uniqueness
+  model_test.dart               Model mapping round trips
+android/app/src/main/res/raw/keep.xml   Keeps notification icon in release builds
+```
+
+Architecture follows **Screen → Service → DatabaseHelper → SQLite**. Screens never contain SQL.
+
+---
+
+## 5. Database design
+
+Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_keys = ON`. Schema version 1.
+
+### `user_profile`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY | Normally one row (id = 1) |
+| name | TEXT NOT NULL | Display name |
+| email | TEXT NULL | Optional |
+| age | INTEGER NULL | Optional |
+| created_at | TEXT NOT NULL | ISO 8601 |
+
+### `medicines`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY AUTOINCREMENT | Medicine ID |
+| medicine_name | TEXT NOT NULL | User entered |
+| strength, medicine_type, instructions | TEXT | User entered |
+| start_date, end_date | TEXT | ISO 8601 |
+| stock_quantity, dose_quantity, low_stock_threshold | REAL | Optional |
+| stock_unit | TEXT | e.g. tablets, ml |
+| is_active | INTEGER NOT NULL DEFAULT 1 | 1 active, 0 deactivated |
+| created_at | TEXT NOT NULL | ISO 8601 |
+
+### `medicine_reminders`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY AUTOINCREMENT | Row ID |
+| medicine_id | INTEGER NOT NULL | FK → medicines(id), ON DELETE CASCADE |
+| reminder_time | TEXT NOT NULL | `HH:mm` local time |
+| is_enabled | INTEGER NOT NULL DEFAULT 1 | 1 enabled |
+| notification_id | INTEGER UNIQUE | Stable ID = `medicineId * 100 + index` |
+
+### `dose_logs`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY AUTOINCREMENT | Log ID |
+| medicine_id | INTEGER NOT NULL | FK → medicines(id), ON DELETE CASCADE |
+| scheduled_at | TEXT NOT NULL | Original scheduled time |
+| action_at | TEXT NULL | Real time of user action |
+| status | TEXT NOT NULL | `pending`, `taken`, `missed`, `skipped` |
+| quantity_taken | REAL NULL | Recorded amount |
+| UNIQUE | (medicine_id, scheduled_at) | Prevents duplicate doses |
+
+**Relationships:** one profile owns the app data; one medicine has many reminders and many dose logs. Deactivating a medicine stops future reminders but preserves history. Clearing local data deletes all four tables in one transaction.
+
+---
+
+## 6. Notification behaviour
+
+- The plugin version is pinned in `pubspec.lock` (**23.0.2**). Android setup follows that version's README: `POST_NOTIFICATIONS`, `VIBRATE`, `RECEIVE_BOOT_COMPLETED` and `SCHEDULE_EXACT_ALARM` permissions; `ScheduledNotificationReceiver` and `ScheduledNotificationBootReceiver` are declared; desugaring is enabled; `compileSdk = 37`.
+- `android/app/src/main/res/raw/keep.xml` keeps `ic_notification` so release resource shrinking cannot remove the icon.
+- **Timezone:** `flutter_timezone` supplies the device IANA zone and `tz.setLocalLocation(...)` is called before scheduling. Without this, `timezone` defaults to UTC and daily alarms fire at the wrong local hour. If detection fails, `Africa/Cairo` is used as a documented fallback. After a timezone change, reopening the app rebuilds all schedules.
+- **Permissions:** requested at profile setup and when saving a reminder, with an explanation. Profile → Notifications shows the current status; if denied, tapping opens Android notification settings. The app still works with permission denied, but no reminders will be shown.
+- **Exact alarms:** `requestExactAlarmsPermission()` is used where available. If not granted, the app falls back to `inexactAllowWhileIdle` and the status reads "approximate timing". Android battery optimisation, Doze and manufacturer restrictions can delay or suppress delivery.
+- **Stable IDs:** notification ID = `medicineId * 100 + reminder index` (max 99 times per medicine). Editing a medicine cancels the whole reserved ID range before rescheduling, so no stale alarm remains.
+- **Reboot:** the plugin boot receiver restores schedules. This must be verified on a physical device; restoration behaviour depends on the device and plugin version.
+- `rescheduleAllReminders()` runs at startup and rebuilds every active schedule, which also repairs alarms after edits, reboots and timezone changes.
+
+---
+
+## 7. Business rules
+
+- **Dose generation:** on Home load, one `pending` row is created per enabled reminder of an active medicine whose start/end range includes today. `ConflictAlgorithm.ignore` plus the UNIQUE key prevents duplicates.
+- **Overdue rule:** a pending dose becomes `Missed` only after **60 minutes** past its scheduled time (`AppConstants.overdueGrace`), when the app next prepares today's doses. Future pending doses are never converted.
+- **Late Taken:** a pending dose inside the grace window can be marked Taken normally. A Missed dose can be converted to Taken from Home or History using **Taken late**: `scheduled_at` is unchanged, `action_at` is the real time, and stock is deducted once inside a transaction.
+- **Double action prevention:** updates use `WHERE id = ? AND status = ?`, so the same scheduled dose cannot be recorded twice.
+- **Stock:** deducted only for Taken (including Taken late). Skipped and Missed never deduct. Stock units and dose quantity are checked in the form; negative stock is rejected.
+- **Adherence:** `taken / (taken + missed + skipped) * 100`. Future pending doses are excluded. If there is no completed dose, the UI shows **"No dose data yet"** instead of dividing by zero.
+
+---
+
+## 8. Testing
+
+### Automated (run with `flutter test`)
+- Navigation shell smoke test.
+- Adherence formula and zero-data handling.
+- Stable notification ID generation and non-collision.
+- Model `toMap`/`fromMap` round trips for all four records.
+
+### Manual checklist (run on a physical Android device)
+- [ ] First launch shows Splash → Profile Setup → Home; profile survives restart.
+- [ ] Add medicine with multiple times; reject empty name, bad numbers, end before start.
+- [ ] Edit a medicine and confirm only the new time fires (old cancelled).
+- [ ] Deactivate a medicine; history remains; reminders stop.
+- [ ] Grant permission; receive a near-future test notification.
+- [ ] Deny permission; app still works and Profile shows "Off" with a settings shortcut.
+- [ ] Force-close and reopen; profile, medicines, reminders, doses persist.
+- [ ] Airplane mode: all core screens work.
+- [ ] Today's doses appear once; duplicate generation prevented.
+- [ ] Taken deducts stock and stores action time; Skipped/Missed do not.
+- [ ] Late Taken keeps the original scheduled time.
+- [ ] Low-stock warning appears at and below the threshold.
+- [ ] History filters (Today, 7 days, 30 days, custom date) and name search.
+- [ ] Statistics: mixed statuses, zero-data message, future pending excluded.
+- [ ] Reboot restoration (if configured on the test device).
+- [ ] `flutter analyze` clean; `flutter build apk --release` installs and runs.
+
+---
+
+## 9. Known limitations
+
+- One local profile and one device; no accounts, cloud backup or sync. Uninstalling or clearing app data removes all records.
+- SQLite data is local but **not encrypted**.
+- Notification delivery depends on Android permission, exact-alarm access, battery optimisation and device maker restrictions; exact delivery is not guaranteed.
+- If the timezone cannot be detected, `Africa/Cairo` is used; changing zone requires reopening the app to rebuild schedules.
+- Reboot restoration depends on the device and plugin behaviour; verify before relying on it.
+- Adherence reflects recorded actions and cannot verify that medicine was actually taken.
+- Dark mode, charts, photos and export are not implemented.
+- Release APK is debug-signed (see §3).
+
+---
+
+## 10. Submission notes
+
+The following artefacts accompany the source and release APK: SQLite schema explanation (§5), ER diagram, use-case diagram, application flowchart, UI screenshots, project report, presentation slides, completed testing checklist (§8) and a short demo covering medicine entry → reminder → dose action → history → statistics.
+
+Suggested report chapters: Introduction, Problem Statement, Objectives, Scope, Requirements, Hardware/Software, Architecture, Use Case Diagram, Flowchart, Database Design & ER Diagram, UI Screens, Implementation, Testing & Results, Limitations, Conclusion & Future Enhancements.
