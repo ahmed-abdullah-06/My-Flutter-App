@@ -1,0 +1,75 @@
+import 'package:flutter/material.dart';
+
+class AppDrawer extends StatelessWidget {
+  const AppDrawer({super.key, required this.onNavigate});
+
+  final ValueChanged<int> onNavigate;
+
+  static const destinations = [
+    (icon: Icons.home_outlined, activeIcon: Icons.home, label: 'Home', index: 0),
+    (icon: Icons.medication_outlined, activeIcon: Icons.medication, label: 'Medicines', index: 1),
+    (icon: Icons.history_outlined, activeIcon: Icons.history, label: 'History', index: 2),
+    (icon: Icons.show_chart, activeIcon: Icons.show_chart, label: 'Statistics', index: 3),
+    (icon: Icons.person_outline, activeIcon: Icons.person, label: 'Profile', index: 4),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      width: MediaQuery.sizeOf(context).width * 0.82,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.horizontal(right: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 12, 16),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2459A9),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.favorite_outline, color: Colors.white, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  const Expanded(
+                    child: Text(
+                      'MedTime Plus',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            ...destinations.map((destination) => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: ListTile(
+                    leading: Icon(destination.icon),
+                    title: Text(destination.label),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    onTap: () {
+                      Navigator.pop(context);
+                      onNavigate(destination.index);
+                    },
+                  ),
+                )),
+            const Spacer(),
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('MedTime Plus'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
