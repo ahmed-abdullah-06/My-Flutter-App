@@ -8,7 +8,7 @@ class DatabaseHelper {
 
   static final DatabaseHelper instance = DatabaseHelper._();
   static const _databaseName = 'medtime_plus.db';
-  static const _databaseVersion = 2;
+  static const _databaseVersion = 3;
   Database? _database;
 
   Future<Database> get database async {
@@ -25,9 +25,11 @@ class DatabaseHelper {
       onCreate: (db, version) async {
         await _createBaseTables(db);
         await _createV2Tables(db);
+        await _createV3Indexes(db);
       },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) await _upgradeToV2(db);
+        if (oldVersion < 3) await _upgradeToV3(db);
       },
     );
   }
@@ -83,6 +85,7 @@ class DatabaseHelper {
     await db.execute('''
       CREATE TABLE ${DatabaseTables.doseLogs} (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        profile_id INTEGER NOT NULL DEFAULT 1,
         medicine_id INTEGER NOT NULL,
         scheduled_at TEXT NOT NULL,
         action_at TEXT,
@@ -125,6 +128,40 @@ class DatabaseHelper {
         .toSet();
     if (columns.contains(column)) return;
     await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+  }
+
+  /// Adds multi-profile identifiers in place.
+  ///
+  /// Medicines already carried a `profile_id` from v2. Dose logs gain one so
+  /// history and statistics can be filtered without an extra join, and rows
+  /// created before this version inherit the profile of their medicine.
+  Future<void> _upgradeToV3(Database db) async {
+    await _addColumnIfMissing(
+      db,
+      DatabaseTables.doseLogs,
+      'profile_id',
+      'INTEGER NOT NULL DEFAULT 1',
+    );
+    await db.execute('''
+      UPDATE ${DatabaseTables.doseLogs}
+      SET profile_id = COALESCE(
+        (SELECT profile_id FROM ${DatabaseTables.medicines}
+          WHERE ${DatabaseTables.medicines}.id = ${DatabaseTables.doseLogs}.medicine_id),
+        1
+      )
+    ''');
+    await _createV3Indexes(db);
+  }
+
+  Future<void> _createV3Indexes(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_medicines_profile_id '
+      'ON ${DatabaseTables.medicines}(profile_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_dose_logs_profile_id '
+      'ON ${DatabaseTables.doseLogs}(profile_id)',
+    );
   }
 
   /// New tables are created by both onCreate and onUpgrade, so the modern
