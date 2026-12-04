@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../main.dart';
+import 'profile_switcher.dart';
 
 class AppHeader extends StatelessWidget implements PreferredSizeWidget {
-  const AppHeader({super.key});
+  const AppHeader({super.key, this.showProfileSwitcher = false});
+
+  final bool showProfileSwitcher;
 
   @override
   Size get preferredSize => const Size.fromHeight(44);
@@ -34,6 +37,7 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
         ),
       ),
       actions: [
+        if (showProfileSwitcher) const ProfileSwitcherButton(),
         IconButton(
           tooltip: 'Menu',
           onPressed: () => AppNavigationScope.of(context)?.openMenu(),
