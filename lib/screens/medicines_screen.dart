@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/medicine_model.dart';
 import '../services/medicine_service.dart';
+import '../services/profile_session.dart';
 import 'add_medicine_screen.dart';
 import 'medicine_details_screen.dart';
 import '../widgets/app_header.dart';
@@ -22,10 +23,24 @@ class _MedicinesScreenState extends State<MedicinesScreen> {
   @override
   void initState() {
     super.initState();
+    ProfileSession.instance.addListener(_onProfileChanged);
     _reload();
   }
 
-  void _reload() => _medicines = _service.getMedicines(includeInactive: true);
+  @override
+  void dispose() {
+    ProfileSession.instance.removeListener(_onProfileChanged);
+    super.dispose();
+  }
+
+  void _onProfileChanged() {
+    if (mounted) setState(_reload);
+  }
+
+  void _reload() => _medicines = _service.getMedicines(
+        includeInactive: true,
+        profileId: ProfileSession.instance.activeId,
+      );
 
   Future<void> _openForm([Medicine? medicine]) async {
     final saved = await Navigator.push<bool>(

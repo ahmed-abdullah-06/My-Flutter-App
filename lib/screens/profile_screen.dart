@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../models/user_model.dart';
+import '../routes/app_routes.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
+import '../services/profile_session.dart';
 import '../widgets/app_header.dart';
+import '../widgets/profile_form_dialog.dart';
 import 'profile_setup_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -22,7 +25,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void initState() {
     super.initState();
+    ProfileSession.instance.addListener(_onProfileChanged);
     _reload();
+  }
+
+  @override
+  void dispose() {
+    ProfileSession.instance.removeListener(_onProfileChanged);
+    super.dispose();
+  }
+
+  void _onProfileChanged() {
+    if (mounted) setState(_reload);
   }
 
   void _reload() {
@@ -33,98 +47,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _editProfile() async {
     final profile = await _profile;
     if (!mounted) return;
-    final nameController = TextEditingController(text: profile?.name ?? '');
-    final emailController = TextEditingController(text: profile?.email ?? '');
-    final ageController = TextEditingController(
-      text: profile?.age?.toString() ?? '',
+    final updated = await showProfileFormDialog(
+      context,
+      title: 'Edit profile',
+      profile: profile,
     );
-    final formKey = GlobalKey<FormState>();
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Edit profile'),
-        content: Form(
-          key: formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: nameController,
-                  decoration: const InputDecoration(labelText: 'Name'),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Enter your name'
-                      : null,
-                ),
-                TextFormField(
-                  controller: emailController,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                  keyboardType: TextInputType.emailAddress,
-                ),
-                TextFormField(
-                  controller: ageController,
-                  decoration: const InputDecoration(labelText: 'Age'),
-                  keyboardType: TextInputType.number,
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(context, true);
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    if (saved != true || !mounted) {
-      nameController.dispose();
-      emailController.dispose();
-      ageController.dispose();
-      return;
-    }
-
-    final ageText = ageController.text.trim();
-    final age = ageText.isEmpty ? null : int.tryParse(ageText);
-    if (ageText.isNotEmpty && age == null) {
-      _showMessage('Age must be a whole number.');
-      nameController.dispose();
-      emailController.dispose();
-      ageController.dispose();
-      return;
-    }
-
-    final updated = UserProfile(
-      id: profile?.id ?? 1,
-      name: nameController.text.trim(),
-      email: emailController.text.trim().isEmpty
-          ? null
-          : emailController.text.trim(),
-      age: age,
-      createdAt: profile?.createdAt ?? DateTime.now(),
-    );
+    if (updated == null) return;
     try {
       await _profileService.saveProfile(updated);
+      await ProfileSession.instance.load();
       if (mounted) {
-        setState(() => _profile = Future.value(updated));
+        setState(_reload);
         _showMessage('Profile saved.');
       }
     } catch (error) {
       if (mounted) _showMessage('Could not save profile: $error');
-    } finally {
-      nameController.dispose();
-      emailController.dispose();
-      ageController.dispose();
     }
+  }
+
+  void _openProfiles() {
+    Navigator.pushNamed(context, AppRoutes.profileManager);
   }
 
   Future<void> _requestNotifications() async {
@@ -192,6 +134,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       await NotificationService.instance.cancelAllReminders();
       await _profileService.clearAllData();
+      ProfileSession.instance.reset();
       if (mounted) {
         await Navigator.of(context).pushReplacement(
           MaterialPageRoute<void>(builder: (_) => const ProfileSetupScreen()),
@@ -235,6 +178,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           final profile = snapshot.data;
           final name = profile?.name ?? 'Local user';
           final details = [
+            if (profile?.relation != null && profile!.relation!.trim().isNotEmpty)
+              profile.relation!.trim(),
             if (profile?.email != null) profile!.email!,
             if (profile?.age != null) 'Age ${profile!.age}',
           ].join(' • ');
@@ -274,15 +219,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(height: 3),
                       Text(
                         details.isEmpty
-                            ? 'One profile stored on this device'
+                            ? 'Active profile stored on this device'
                             : details,
                         style: const TextStyle(color: Color(0xFF667085), fontSize: 12),
                       ),
                       const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: _editProfile,
-                        icon: const Icon(Icons.edit_outlined, size: 17),
-                        label: const Text('Edit profile'),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _editProfile,
+                              icon: const Icon(Icons.edit_outlined, size: 17),
+                              label: const Text('Edit profile'),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: _openProfiles,
+                              icon: const Icon(Icons.people_outline, size: 17),
+                              label: const Text('Profiles'),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

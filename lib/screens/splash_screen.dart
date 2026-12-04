@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../database/database_helper.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
+import '../services/profile_session.dart';
 import '../utils/app_colors.dart';
 import '../main.dart';
 import 'profile_setup_screen.dart';
@@ -43,12 +44,13 @@ class _SplashScreenState extends State<SplashScreen> {
       await NotificationService.instance.rescheduleAllReminders();
     }
 
-    // 3. Decide whether this is the first launch.
-    final profile = await ProfileService.instance.getProfile();
+    // 3. Decide whether this is the first launch and load the active profile.
+    final hasProfiles = await ProfileService.instance.hasProfiles();
+    if (hasProfiles) await ProfileSession.instance.load();
 
     // Keep the branded splash visible briefly so it does not just flash.
     await Future<void>.delayed(const Duration(milliseconds: 700));
-    return _StartupResult(needsProfileSetup: profile == null);
+    return _StartupResult(needsProfileSetup: !hasProfiles);
   }
 
   @override

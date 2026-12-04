@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import '../models/user_model.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
+import '../services/profile_session.dart';
 import '../utils/app_colors.dart';
 import '../main.dart';
 
-/// First-launch screen. Creates the single local profile, then enters the app.
+/// First-launch screen. Creates the first local profile, then enters the app.
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({super.key});
 
@@ -41,8 +42,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
     setState(() => _saving = true);
     try {
-      await _profileService.saveProfile(UserProfile(
-        id: 1,
+      final profileId = await _profileService.saveProfile(UserProfile(
         name: _nameController.text.trim(),
         email: _emailController.text.trim().isEmpty
             ? null
@@ -50,6 +50,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
         age: age,
         createdAt: DateTime.now(),
       ));
+      await _profileService.setActiveProfileId(profileId);
+      await ProfileSession.instance.load();
 
       // Ask for reminder permission at a natural, user-initiated moment.
       if (!mounted) return;
@@ -131,8 +133,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Create one local profile to organise your medicines. '
-                    'Everything is stored only on this device.',
+                    'Create your local profile to organise medicines. '
+                    'You can add more profiles for family members later, and '
+                    'everything is stored only on this device.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),

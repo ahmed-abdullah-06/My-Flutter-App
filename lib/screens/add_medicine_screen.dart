@@ -4,6 +4,7 @@ import '../models/medicine_model.dart';
 import '../models/reminder_model.dart';
 import '../services/medicine_service.dart';
 import '../services/notification_service.dart';
+import '../services/profile_session.dart';
 import '../services/reminder_service.dart';
 import '../utils/app_constants.dart';
 import '../widgets/app_header.dart';
@@ -164,6 +165,7 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
     setState(() => _saving = true);
     final medicine = Medicine(
       id: widget.medicine?.id,
+      profileId: widget.medicine?.profileId ?? ProfileSession.instance.activeId,
       name: _nameController.text.trim(),
       strength: _strengthController.text.trim().isEmpty ? null : _strengthController.text.trim(),
       type: _type,

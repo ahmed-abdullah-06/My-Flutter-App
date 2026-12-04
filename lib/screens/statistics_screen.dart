@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/profile_session.dart';
 import '../services/statistics_service.dart';
 import '../widgets/app_header.dart';
 
@@ -17,14 +18,34 @@ class _StatisticsScreenState extends State<StatisticsScreen> {
   @override
   void initState() {
     super.initState();
+    ProfileSession.instance.addListener(_onProfileChanged);
     _reload();
+  }
+
+  @override
+  void dispose() {
+    ProfileSession.instance.removeListener(_onProfileChanged);
+    super.dispose();
+  }
+
+  void _onProfileChanged() {
+    if (mounted) setState(_reload);
   }
 
   void _reload() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    _daily = _service.getStatistics(start: today, end: today.add(const Duration(days: 1)));
-    _weekly = _service.getStatistics(start: today.subtract(const Duration(days: 6)), end: today.add(const Duration(days: 1)));
+    final profileId = ProfileSession.instance.activeId;
+    _daily = _service.getStatistics(
+      start: today,
+      end: today.add(const Duration(days: 1)),
+      profileId: profileId,
+    );
+    _weekly = _service.getStatistics(
+      start: today.subtract(const Duration(days: 6)),
+      end: today.add(const Duration(days: 1)),
+      profileId: profileId,
+    );
   }
 
   @override

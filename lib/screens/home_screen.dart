@@ -5,6 +5,7 @@ import '../models/user_model.dart';
 import '../routes/app_routes.dart';
 import '../services/dose_service.dart';
 import '../services/profile_service.dart';
+import '../services/profile_session.dart';
 import '../widgets/app_header.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -24,7 +25,18 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    ProfileSession.instance.addListener(_onProfileChanged);
     _reload();
+  }
+
+  @override
+  void dispose() {
+    ProfileSession.instance.removeListener(_onProfileChanged);
+    super.dispose();
+  }
+
+  void _onProfileChanged() {
+    if (mounted) setState(_reload);
   }
 
   void _reload() {
@@ -33,13 +45,15 @@ class _HomeScreenState extends State<HomeScreen> {
       _lowStockMedicines = Future.value(const <Medicine>[]);
       return;
     }
-    _todayDoses = _loadToday();
-    _lowStockMedicines = _doseService.getLowStockMedicines();
+    final profileId = ProfileSession.instance.activeId;
+    _todayDoses = _loadToday(profileId);
+    _lowStockMedicines =
+        _doseService.getLowStockMedicines(profileId: profileId);
   }
 
-  Future<List<TodayDose>> _loadToday() async {
+  Future<List<TodayDose>> _loadToday(int profileId) async {
     await _doseService.prepareToday();
-    return _doseService.getTodayDoses();
+    return _doseService.getTodayDoses(profileId: profileId);
   }
 
   Future<void> _record(TodayDose todayDose, String action) async {
@@ -99,7 +113,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: const AppHeader(),
+      appBar: const AppHeader(showProfileSwitcher: true),
       body: FutureBuilder<List<TodayDose>>(
         future: _todayDoses,
         builder: (context, snapshot) {

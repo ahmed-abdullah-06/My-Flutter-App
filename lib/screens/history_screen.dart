@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/dose_service.dart';
 import '../services/history_service.dart';
+import '../services/profile_session.dart';
 import '../widgets/app_header.dart';
 
 enum _HistoryFilter { today, lastSevenDays, lastThirtyDays, custom }
@@ -24,7 +25,18 @@ class _HistoryScreenState extends State<HistoryScreen> {
   @override
   void initState() {
     super.initState();
+    ProfileSession.instance.addListener(_onProfileChanged);
     _reload();
+  }
+
+  @override
+  void dispose() {
+    ProfileSession.instance.removeListener(_onProfileChanged);
+    super.dispose();
+  }
+
+  void _onProfileChanged() {
+    if (mounted) setState(_reload);
   }
 
   void _reload() => _history = _loadHistory();
@@ -41,7 +53,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final end = _filter == _HistoryFilter.custom
         ? start.add(const Duration(days: 1))
         : today.add(const Duration(days: 1));
-    return _service.getHistory(start: start, end: end);
+    return _service.getHistory(
+      start: start,
+      end: end,
+      profileId: ProfileSession.instance.activeId,
+    );
   }
 
   Future<void> _selectFilter(_HistoryFilter filter) async {
