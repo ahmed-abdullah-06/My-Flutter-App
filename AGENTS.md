@@ -17,15 +17,17 @@ flutter build apk --release   # build/app/outputs/flutter-apk/app-release.apk
 
 ## Wiring
 
-- `lib/main.dart` → `SplashScreen` → `ProfileSetupScreen` on first launch → `AppShell` (IndexedStack of 5 tabs). Only profile setup and add-medicine use named routes (`lib/routes/app_routes.dart`); tab changes go through `AppNavigationScope`, not `Navigator`.
+- `lib/main.dart` → `SplashScreen` → `ProfileSetupScreen` on first launch → `AppShell` (IndexedStack of 5 tabs). Only profile setup, add-medicine and the profile manager use named routes (`lib/routes/app_routes.dart`); tab changes go through `AppNavigationScope`, not `Navigator`.
+- `ProfileSession.instance` holds the active profile id/name, persists it via `ProfileService.setActiveProfileId` (`app_settings.active_profile_id`), and notifies screens. Data screens listen to it; services default to `ProfileSession.instance.activeId`.
 - Screen → Service → `DatabaseHelper` → SQLite. Screens never contain SQL; put data logic in `lib/services/`.
-- `DatabaseHelper.instance` is a singleton over `medtime_plus.db` (schema v2, `PRAGMA foreign_keys = ON`). `onCreate` and `onUpgrade` share the same schema; for future changes bump `_databaseVersion` and extend `_upgradeToV2` with idempotent column adds.
+- `DatabaseHelper.instance` is a singleton over `medtime_plus.db` (schema v3, `PRAGMA foreign_keys = ON`). `onCreate` and `onUpgrade` share the same schema; for future changes bump `_databaseVersion` and extend the matching `_upgradeToVn` with idempotent column adds.
 - Only `android/` is customized. `ios/`, `web/`, `linux/`, `macos/`, `windows/` are untouched Flutter template output — don't look for app logic there.
 
 ## Gotchas
 
 - Notification ID = `medicineId * 100 + index`, max 99 reminders per medicine. After an edit, cancel `AppConstants.notificationIdsForMedicine(id)` (it also covers legacy DB IDs) before rescheduling.
 - `NotificationService` sets `tz.setLocalLocation` from `flutter_timezone` before scheduling; with the `timezone` default of UTC, daily alarms fire at the wrong local hour. Fallback zone is `Africa/Cairo`. Startup calls `rescheduleAllReminders()`; invoke it after timezone/permission changes. Scheduling is Android-gated in `SplashScreen`.
+- Profile scoping: reads default to the active profile. `NotificationService.rescheduleAllReminders()` must keep using `getMedicines(allProfiles: true)` so inactive profiles still get reminders. Deleting a profile must cancel/reschedule notifications and keep at least one profile.
 - Dose rules live in `DoseService`: `UNIQUE(medicine_id, scheduled_at)` + `ConflictAlgorithm.ignore` prevents duplicates; pending doses older than `AppConstants.overdueGrace` (60 min) become Missed only when Home prepares today; Taken and Taken-late deduct stock in one transaction with a status-guarded update, Skipped/Missed never deduct. Late corrections keep `scheduled_at` and record real `action_at`.
 - `widget_test.dart` passes `enableHomeData: false` to `AppShell` to skip Home's DB work; keep that flag in shell tests. Other tabs still start DB/notification futures, so mock platform channels before adding real interaction assertions.
 - Release APK is debug-signed; a real signing config in `android/app/build.gradle.kts` is still TODO.

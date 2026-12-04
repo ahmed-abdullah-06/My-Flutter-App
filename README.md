@@ -2,7 +2,7 @@
 
 **Your Health. Your Schedule. Your Reminder.**
 
-MedTime Plus is an **offline Android** medication reminder and tracking organiser built with Flutter. A user stores one local profile, saves medicines with several daily reminder times, receives local notifications, records doses as Taken / Missed / Skipped, reviews history and adherence, and monitors stock.
+MedTime Plus is an **offline Android** medication reminder and tracking organiser built with Flutter. A user stores local profiles (caregivers can keep one per person), saves medicines with several daily reminder times, receives local notifications, records doses as Taken / Missed / Skipped, reviews history and adherence, and monitors stock. One profile is active at a time, and its medicines, doses, history and statistics are shown throughout the app.
 
 > **Safety boundary:** MedTime Plus is a personal organiser, not a medical professional, prescription service or diagnostic tool. The user enters all medicine details and schedules from instructions they already have. The app never calculates a dose, recommends a medicine, or tells the user how to respond to a missed dose. Reminders are best-effort notifications and are not guaranteed or emergency alerts.
 
@@ -11,7 +11,9 @@ MedTime Plus is an **offline Android** medication reminder and tracking organise
 ## 1. Features
 
 ### Mandatory
-- One local profile created on first launch (Splash → Profile Setup → Home).
+- Multiple local profiles created on first launch (Splash → Profile Setup → Home).
+- Profile manager to add, edit, delete and switch profiles; the active profile is remembered across restarts.
+- Home app bar profile switcher; Medicines, History and Statistics only show the active profile's data.
 - Add, view, edit and deactivate medicines; name, strength, type, instructions, start/end dates.
 - One or more user-entered daily reminder times per medicine.
 - Local Android notifications with permission handling and stable IDs.
@@ -89,10 +91,11 @@ lib/
     reminder_model.dart         Reminder
     dose_log_model.dart         DoseLog
   database/
-    database_helper.dart        Singleton, schema, foreign keys
+    database_helper.dart        Singleton, schema v3, foreign keys
     database_tables.dart        Table name constants
   services/
-    profile_service.dart        Single local profile + clear data
+    profile_service.dart        Local profiles, active profile id, clear data
+    profile_session.dart        Active profile holder and change notifications
     medicine_service.dart       Medicine CRUD and transactional save with reminders
     reminder_service.dart       Reminder queries
     notification_service.dart   Timezone, permissions, schedule/cancel/reschedule
@@ -108,10 +111,13 @@ lib/
     medicine_details_screen.dart
     history_screen.dart         Date filter, search, late correction
     statistics_screen.dart
-    profile_screen.dart         Profile, permission status, clear data, About
+    profile_screen.dart         Active profile, permission status, clear data, About
+    profile_manager_screen.dart Add, edit, delete and switch local profiles
   widgets/
     app_header.dart             Shared AppBar
     app_drawer.dart             Navigation drawer
+    profile_switcher.dart       Home app bar chip and profile bottom sheet
+    profile_form_dialog.dart    Shared add/edit profile form
   routes/
     app_routes.dart             Named route constants
   utils/
@@ -132,21 +138,29 @@ Architecture follows **Screen → Service → DatabaseHelper → SQLite**. Scree
 
 ## 5. Database design
 
-Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_keys = ON`. Schema version 1.
+Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_keys = ON`. Schema version 3.
 
 ### `user_profile`
 | Column | Type | Notes |
 |---|---|---|
-| id | INTEGER PRIMARY KEY | Normally one row (id = 1) |
+| id | INTEGER PRIMARY KEY | One row per local profile |
 | name | TEXT NOT NULL | Display name |
 | email | TEXT NULL | Optional |
 | age | INTEGER NULL | Optional |
+| relation | TEXT NULL | Optional, e.g. self, parent, child |
+| emergency_contact | TEXT NULL | Optional |
+| blood_group | TEXT NULL | Optional |
 | created_at | TEXT NOT NULL | ISO 8601 |
+
+The active profile id is stored in `app_settings` under `active_profile_id`.
+New installations and upgrades keep all existing rows; the first profile
+becomes active when no setting exists.
 
 ### `medicines`
 | Column | Type | Notes |
 |---|---|---|
 | id | INTEGER PRIMARY KEY AUTOINCREMENT | Medicine ID |
+| profile_id | INTEGER NOT NULL DEFAULT 1 | Owning profile (logical link) |
 | medicine_name | TEXT NOT NULL | User entered |
 | strength, medicine_type, instructions | TEXT | User entered |
 | start_date, end_date | TEXT | ISO 8601 |
@@ -168,6 +182,7 @@ Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_
 | Column | Type | Notes |
 |---|---|---|
 | id | INTEGER PRIMARY KEY AUTOINCREMENT | Log ID |
+| profile_id | INTEGER NOT NULL DEFAULT 1 | Copied from the owning medicine |
 | medicine_id | INTEGER NOT NULL | FK → medicines(id), ON DELETE CASCADE |
 | scheduled_at | TEXT NOT NULL | Original scheduled time |
 | action_at | TEXT NULL | Real time of user action |
@@ -175,7 +190,7 @@ Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_
 | quantity_taken | REAL NULL | Recorded amount |
 | UNIQUE | (medicine_id, scheduled_at) | Prevents duplicate doses |
 
-**Relationships:** one profile owns the app data; one medicine has many reminders and many dose logs. Deactivating a medicine stops future reminders but preserves history. Clearing local data deletes all four tables in one transaction.
+**Relationships:** each profile owns its medicines, reminders and dose logs; one medicine has many reminders and many dose logs. Deactivating a medicine stops future reminders but preserves history. Deleting one profile removes that profile's medicines and records in one transaction and keeps at least one profile. Clearing local data deletes all tables in one transaction.
 
 ---
 
@@ -194,7 +209,8 @@ Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_
 
 ## 7. Business rules
 
-- **Dose generation:** on Home load, one `pending` row is created per enabled reminder of an active medicine whose start/end range includes today. `ConflictAlgorithm.ignore` plus the UNIQUE key prevents duplicates.
+- **Profile scoping:** Medicines, today's doses, history and statistics are read for the active profile only. The active id is stored in `app_settings`, restored at startup, and switching profiles refreshes every open screen. Notification schedules are rebuilt for **all** profiles so reminders still fire for family members who are not currently selected.
+- **Dose generation:** on Home load, one `pending` row is created per enabled reminder of an active medicine whose start/end range includes today, for every profile. `ConflictAlgorithm.ignore` plus the UNIQUE key prevents duplicates.
 - **Overdue rule:** a pending dose becomes `Missed` only after **60 minutes** past its scheduled time (`AppConstants.overdueGrace`), when the app next prepares today's doses. Future pending doses are never converted.
 - **Late Taken:** a pending dose inside the grace window can be marked Taken normally. A Missed dose can be converted to Taken from Home or History using **Taken late**: `scheduled_at` is unchanged, `action_at` is the real time, and stock is deducted once inside a transaction.
 - **Double action prevention:** updates use `WHERE id = ? AND status = ?`, so the same scheduled dose cannot be recorded twice.
@@ -212,7 +228,11 @@ Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_
 - Model `toMap`/`fromMap` round trips for all four records.
 
 ### Manual checklist (run on a physical Android device)
-- [ ] First launch shows Splash → Profile Setup → Home; profile survives restart.
+- [ ] First launch shows Splash → Profile Setup → Home; the first profile survives restart.
+- [ ] Add a second profile, switch with the Home app bar switcher, and confirm Medicines, History and Statistics only show that profile's data.
+- [ ] Edit a profile, delete a non-active profile, and confirm its medicines and history are removed.
+- [ ] The last remaining profile cannot be deleted.
+- [ ] Active profile survives a restart and is shown by name in the Home app bar.
 - [ ] Add medicine with multiple times; reject empty name, bad numbers, end before start.
 - [ ] Edit a medicine and confirm only the new time fires (old cancelled).
 - [ ] Deactivate a medicine; history remains; reminders stop.
@@ -233,7 +253,7 @@ Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_
 
 ## 9. Known limitations
 
-- One local profile and one device; no accounts, cloud backup or sync. Uninstalling or clearing app data removes all records.
+- Local profiles on one device; no accounts, cloud backup or sync. Uninstalling or clearing app data removes all records.
 - SQLite data is local but **not encrypted**.
 - Notification delivery depends on Android permission, exact-alarm access, battery optimisation and device maker restrictions; exact delivery is not guaranteed.
 - If the timezone cannot be detected, `Africa/Cairo` is used; changing zone requires reopening the app to rebuild schedules.
