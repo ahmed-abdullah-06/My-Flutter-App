@@ -3,6 +3,7 @@ import '../database/database_tables.dart';
 import '../models/medicine_model.dart';
 import '../models/reminder_model.dart';
 import '../utils/app_constants.dart';
+import 'profile_session.dart';
 
 class MedicineService {
   MedicineService({DatabaseHelper? databaseHelper})
@@ -15,17 +16,36 @@ class MedicineService {
     return db.insert(DatabaseTables.medicines, medicine.toMap()..remove('id'));
   }
 
-  Future<List<Medicine>> getMedicines({bool includeInactive = false}) async {
+  /// Lists medicines for one profile.
+  ///
+  /// Defaults to the active profile. Pass [allProfiles] only for app-wide work
+  /// such as rebuilding every notification schedule.
+  Future<List<Medicine>> getMedicines({
+    bool includeInactive = false,
+    int? profileId,
+    bool allProfiles = false,
+  }) async {
     final db = await _databaseHelper.database;
+    final clauses = <String>[];
+    final args = <Object?>[];
+    if (!includeInactive) {
+      clauses.add('is_active = ?');
+      args.add(1);
+    }
+    if (!allProfiles) {
+      clauses.add('profile_id = ?');
+      args.add(profileId ?? ProfileSession.instance.activeId);
+    }
     final rows = await db.query(
       DatabaseTables.medicines,
-      where: includeInactive ? null : 'is_active = ?',
-      whereArgs: includeInactive ? null : [1],
+      where: clauses.isEmpty ? null : clauses.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
       orderBy: 'medicine_name COLLATE NOCASE',
     );
     return rows.map(Medicine.fromMap).toList();
   }
 
+  /// Medicine ids are globally unique, so no profile filter is needed here.
   Future<Medicine?> getMedicineById(int id) async {
     final db = await _databaseHelper.database;
     final rows = await db.query(DatabaseTables.medicines, where: 'id = ?', whereArgs: [id], limit: 1);
@@ -48,11 +68,18 @@ class MedicineService {
   Future<int> saveMedicineWithReminders(Medicine medicine, List<Reminder> reminders) async {
     final db = await _databaseHelper.database;
     return db.transaction((transaction) async {
+      final values = medicine.toMap()..remove('id');
+      // New medicines always belong to the profile that created them.
+      if (medicine.id == null) {
+        values['profile_id'] = medicine.profileId <= 0
+            ? ProfileSession.instance.activeId
+            : medicine.profileId;
+      }
       final medicineId = medicine.id == null
-          ? await transaction.insert(DatabaseTables.medicines, medicine.toMap()..remove('id'))
+          ? await transaction.insert(DatabaseTables.medicines, values)
           : await transaction.update(
               DatabaseTables.medicines,
-              medicine.toMap()..remove('id'),
+              values,
               where: 'id = ?',
               whereArgs: [medicine.id],
             ).then((_) => medicine.id!);

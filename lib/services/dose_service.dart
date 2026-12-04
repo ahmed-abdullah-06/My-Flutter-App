@@ -5,6 +5,7 @@ import '../database/database_tables.dart';
 import '../models/dose_log_model.dart';
 import '../models/medicine_model.dart';
 import '../utils/app_constants.dart';
+import 'profile_session.dart';
 
 class TodayDose {
   const TodayDose({required this.dose, required this.medicine});
@@ -41,6 +42,7 @@ class DoseService {
         await db.insert(
           DatabaseTables.doseLogs,
           {
+            'profile_id': medicine.profileId,
             'medicine_id': medicine.id,
             'scheduled_at': scheduledAt.toIso8601String(),
             'status': 'pending',
@@ -56,24 +58,26 @@ class DoseService {
     await reconcileOverdueDoses();
   }
 
-  Future<List<TodayDose>> getTodayDoses() async {
+  Future<List<TodayDose>> getTodayDoses({int? profileId}) async {
     final db = await _databaseHelper.database;
+    final activeProfileId = profileId ?? ProfileSession.instance.activeId;
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day).toIso8601String();
     final end = DateTime(now.year, now.month, now.day).add(const Duration(days: 1)).toIso8601String();
     final rows = await db.rawQuery('''
-      SELECT d.*, m.medicine_name, m.strength, m.medicine_type, m.instructions,
+      SELECT d.*, m.profile_id AS medicine_profile_id, m.medicine_name, m.strength, m.medicine_type, m.instructions,
         m.start_date, m.end_date, m.stock_quantity, m.stock_unit,
         m.dose_quantity, m.low_stock_threshold, m.is_active, m.created_at
       FROM ${DatabaseTables.doseLogs} d
       INNER JOIN ${DatabaseTables.medicines} m ON m.id = d.medicine_id
-      WHERE d.scheduled_at >= ? AND d.scheduled_at < ?
+      WHERE d.scheduled_at >= ? AND d.scheduled_at < ? AND m.profile_id = ?
       ORDER BY d.scheduled_at
-    ''', [start, end]);
+    ''', [start, end, activeProfileId]);
     return rows.map((row) {
       final dose = DoseLog.fromMap(row);
       final medicine = Medicine.fromMap({
         'id': row['medicine_id'],
+        'profile_id': row['medicine_profile_id'],
         'medicine_name': row['medicine_name'],
         'strength': row['strength'],
         'medicine_type': row['medicine_type'],
@@ -91,12 +95,13 @@ class DoseService {
     }).toList();
   }
 
-  Future<List<Medicine>> getLowStockMedicines() async {
+  Future<List<Medicine>> getLowStockMedicines({int? profileId}) async {
     final db = await _databaseHelper.database;
+    final activeProfileId = profileId ?? ProfileSession.instance.activeId;
     final rows = await db.query(
       DatabaseTables.medicines,
-      where: 'is_active = ? AND stock_quantity IS NOT NULL AND low_stock_threshold IS NOT NULL AND stock_quantity <= low_stock_threshold',
-      whereArgs: [1],
+      where: 'is_active = ? AND profile_id = ? AND stock_quantity IS NOT NULL AND low_stock_threshold IS NOT NULL AND stock_quantity <= low_stock_threshold',
+      whereArgs: [1, activeProfileId],
       orderBy: 'medicine_name COLLATE NOCASE',
     );
     return rows.map(Medicine.fromMap).toList();

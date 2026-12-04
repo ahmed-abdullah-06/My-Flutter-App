@@ -103,7 +103,7 @@ class NotificationService {
   Future<void> rescheduleAllReminders() async {
     await initialize();
     await cancelAllReminders();
-    final medicines = await _medicineService.getMedicines();
+    final medicines = await _medicineService.getMedicines(allProfiles: true);
     for (final medicine in medicines) {
       if (medicine.id == null) continue;
       await _scheduleForMedicine(medicine);
