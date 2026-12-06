@@ -27,4 +27,17 @@ abstract final class AppConstants {
 
   /// Fallback zone when the device timezone cannot be detected.
   static const String fallbackTimeZone = 'Africa/Cairo';
+
+  /// Key in `app_settings` that stores the id of the profile in use.
+  static const String activeProfileKey = 'active_profile_id';
+
+  /// Supported snooze options shown on notifications and dose cards.
+  static const List<int> snoozeMinutesOptions = [10, 15, 30];
+
+  /// Deterministic notification ID for a one-off snooze.
+  ///
+  /// Uses a high range so it cannot collide with regular reminder IDs
+  /// (which are medicineId * 100 + index).
+  static int snoozeNotificationId(int medicineId, int minutes) =>
+      1000000 + medicineId * 100 + minutes;
 }
