@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../models/medicine_model.dart';
 import '../models/reminder_model.dart';
@@ -27,15 +27,31 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
   final _unitController = TextEditingController();
   final _doseController = TextEditingController();
   final _thresholdController = TextEditingController();
+  final _intervalController = TextEditingController();
   final _medicineService = MedicineService();
   final _reminderService = ReminderService();
   final _reminders = <TimeOfDay>[];
   DateTime? _startDate;
   DateTime? _endDate;
   String _type = 'Tablet';
+  String _scheduleType = Medicine.fixedSchedule;
+  final Set<int> _selectedWeekdays = <int>{1, 2, 3, 4, 5, 6, 7};
   bool _saving = false;
 
   bool get _isEditing => widget.medicine != null;
+  bool get _isAsNeeded => _scheduleType == Medicine.asNeededSchedule;
+  bool get _isInterval => _scheduleType == Medicine.intervalSchedule;
+  bool get _isFixed => _scheduleType == Medicine.fixedSchedule;
+
+  static const _weekdayLabels = <int, String>{
+    1: 'Mon',
+    2: 'Tue',
+    3: 'Wed',
+    4: 'Thu',
+    5: 'Fri',
+    6: 'Sat',
+    7: 'Sun',
+  };
 
   @override
   void initState() {
@@ -49,21 +65,46 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
       _unitController.text = medicine.stockUnit ?? '';
       _doseController.text = medicine.doseQuantity?.toString() ?? '';
       _thresholdController.text = medicine.lowStockThreshold?.toString() ?? '';
+      _intervalController.text = medicine.intervalHours?.toString() ?? '';
       _type = medicine.type ?? 'Other';
       _startDate = medicine.startDate;
       _endDate = medicine.endDate;
-      _loadReminders(medicine.id!);
+      _scheduleType = medicine.scheduleType;
+      _applyWeekdaysFromMedicine(medicine);
+      if (medicine.id != null) _loadReminders(medicine.id!);
     }
+  }
+
+  void _applyWeekdaysFromMedicine(Medicine medicine) {
+    final raw = medicine.weekdays;
+    if (raw == null || raw.trim().isEmpty) {
+      _selectedWeekdays
+        ..clear()
+        ..addAll({1, 2, 3, 4, 5, 6, 7});
+      return;
+    }
+    final days = raw
+        .split(',')
+        .map((v) => int.tryParse(v.trim()))
+        .whereType<int>()
+        .where((d) => d >= 1 && d <= 7)
+        .toSet();
+    _selectedWeekdays
+      ..clear()
+      ..addAll(days.isEmpty ? {1, 2, 3, 4, 5, 6, 7} : days);
   }
 
   Future<void> _loadReminders(int medicineId) async {
     final reminders = await _reminderService.getReminders(medicineId);
     if (!mounted) return;
     setState(() {
-      _reminders.addAll(reminders.map((reminder) {
-        final parts = reminder.reminderTime.split(':');
-        return TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
-      }));
+      _reminders
+        ..clear()
+        ..addAll(reminders.map((reminder) {
+          final parts = reminder.reminderTime.split(':');
+          return TimeOfDay(hour: int.parse(parts[0]), minute: int.parse(parts[1]));
+        }));
+      _reminders.sort((a, b) => (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute));
     });
   }
 
@@ -77,6 +118,7 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
       _unitController,
       _doseController,
       _thresholdController,
+      _intervalController,
     ]) {
       controller.dispose();
     }
@@ -109,22 +151,49 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
     if (picked == null || _reminders.any((time) => time.hour == picked.hour && time.minute == picked.minute)) return;
     setState(() {
       _reminders.add(picked);
-      _reminders.sort((a, b) =>
-          (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute));
+      _reminders.sort((a, b) => (a.hour * 60 + a.minute).compareTo(b.hour * 60 + b.minute));
     });
   }
 
   String _formatDate(DateTime? date) => date == null ? 'Select date' : '${date.day}/${date.month}/${date.year}';
 
-  double? _number(TextEditingController controller) => controller.text.trim().isEmpty ? null : double.tryParse(controller.text.trim());
+  double? _number(TextEditingController controller) =>
+      controller.text.trim().isEmpty ? null : double.tryParse(controller.text.trim());
+
+  int? _intNumber(TextEditingController controller) =>
+      controller.text.trim().isEmpty ? null : int.tryParse(controller.text.trim());
 
   String _time(TimeOfDay time) => '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
 
+  String? _weekdaysValue() {
+    if (!_isFixed) return null;
+    if (_selectedWeekdays.length == 7) return null; // every day
+    final sorted = _selectedWeekdays.toList()..sort();
+    return sorted.join(',');
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_reminders.isEmpty) {
-      _showError('Add at least one reminder time.');
+    if (!_isAsNeeded && _reminders.isEmpty) {
+      _showError(_isInterval
+          ? 'Add at least one start time for the interval schedule.'
+          : 'Add at least one reminder time.');
       return;
+    }
+    if (_isFixed && _selectedWeekdays.isEmpty) {
+      _showError('Select at least one weekday.');
+      return;
+    }
+    if (_isInterval) {
+      final hours = _intNumber(_intervalController);
+      if (hours == null || hours <= 0) {
+        _showError('Enter a valid interval in hours (greater than 0).');
+        return;
+      }
+      if (_reminders.length != 1) {
+        _showError('Interval schedules use one start time. Add exactly one time.');
+        return;
+      }
     }
     if (_startDate != null && _endDate != null && _endDate!.isBefore(_startDate!)) {
       _showError('End date cannot be before start date.');
@@ -177,9 +246,17 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
       doseQuantity: _number(_doseController),
       lowStockThreshold: _number(_thresholdController),
       isActive: widget.medicine?.isActive ?? true,
+      scheduleType: _scheduleType,
+      intervalHours: _isInterval ? _intNumber(_intervalController) : null,
+      weekdays: _weekdaysValue(),
+      isAsNeeded: _isAsNeeded,
       createdAt: widget.medicine?.createdAt ?? DateTime.now(),
     );
-    final reminders = _reminders.map((time) => Reminder(medicineId: medicine.id ?? 0, reminderTime: _time(time))).toList();
+    final reminders = _isAsNeeded
+        ? <Reminder>[]
+        : _reminders
+            .map((time) => Reminder(medicineId: medicine.id ?? 0, reminderTime: _time(time)))
+            .toList();
     try {
       // Reminders are a user-initiated action, so this is the right moment to
       // request permission if it was denied earlier. The medicine is still
@@ -194,7 +271,7 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
         }
       }
       if (mounted) {
-        if (!permissionGranted) {
+        if (!permissionGranted && !_isAsNeeded) {
           _showError('Medicine saved. Enable notifications in Android Settings to receive reminders.');
         }
         Navigator.pop(context, true);
@@ -231,12 +308,95 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
             _DateButton(label: 'Start date', value: _formatDate(_startDate), onPressed: () => _pickDate(start: true)),
             _DateButton(label: 'End date', value: _formatDate(_endDate), onPressed: () => _pickDate(start: false)),
             const Divider(height: 28),
-            Text('Reminder times', style: Theme.of(context).textTheme.titleMedium),
+            Text('Schedule', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            Wrap(spacing: 8, children: [
-              ..._reminders.asMap().entries.map((entry) => InputChip(label: Text(_time(entry.value)), onDeleted: () => setState(() => _reminders.removeAt(entry.key)))),
-              ActionChip(avatar: const Icon(Icons.add, size: 18), label: const Text('Add time'), onPressed: _addReminder),
-            ]),
+            DropdownButtonFormField<String>(
+              initialValue: _scheduleType,
+              decoration: const InputDecoration(labelText: 'Schedule type'),
+              items: const [
+                DropdownMenuItem(value: Medicine.fixedSchedule, child: Text('Fixed times (daily or selected days)')),
+                DropdownMenuItem(value: Medicine.intervalSchedule, child: Text('Every X hours')),
+                DropdownMenuItem(value: Medicine.asNeededSchedule, child: Text('As needed (no reminders)')),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                setState(() {
+                  _scheduleType = value;
+                  if (_isAsNeeded) {
+                    _reminders.clear();
+                  }
+                  if (_isInterval && _reminders.length > 1) {
+                    _reminders.removeRange(1, _reminders.length);
+                  }
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            if (_isFixed) ...[
+              Text('Days of week', style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: _weekdayLabels.entries.map((entry) {
+                  final selected = _selectedWeekdays.contains(entry.key);
+                  return FilterChip(
+                    label: Text(entry.value),
+                    selected: selected,
+                    onSelected: (on) {
+                      setState(() {
+                        if (on) {
+                          _selectedWeekdays.add(entry.key);
+                        } else {
+                          _selectedWeekdays.remove(entry.key);
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 8),
+              Text(_selectedWeekdays.length == 7 ? 'Every day' : 'Selected days only',
+                  style: const TextStyle(color: Color(0xFF667085), fontSize: 12)),
+              const SizedBox(height: 12),
+            ],
+            if (_isInterval) ...[
+              TextFormField(
+                controller: _intervalController,
+                decoration: const InputDecoration(labelText: 'Repeat every (hours) *'),
+                keyboardType: TextInputType.number,
+              ),
+              const SizedBox(height: 8),
+              const Text('Add one start time. Reminders repeat by this interval each day.',
+                  style: TextStyle(color: Color(0xFF667085), fontSize: 12)),
+              const SizedBox(height: 8),
+            ],
+            if (!_isAsNeeded) ...[
+              Text(_isInterval ? 'Start time' : 'Reminder times',
+                  style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                ..._reminders.asMap().entries.map((entry) => InputChip(
+                      label: Text(_time(entry.value)),
+                      onDeleted: () => setState(() => _reminders.removeAt(entry.key)),
+                    )),
+                ActionChip(
+                  avatar: const Icon(Icons.add, size: 18),
+                  label: Text(_isInterval ? 'Set start time' : 'Add time'),
+                  onPressed: _addReminder,
+                ),
+              ]),
+            ] else
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'As-needed medicines are saved without scheduled reminders. '
+                    'You can still track them in your medicines list.',
+                    style: TextStyle(color: Color(0xFF667085)),
+                  ),
+                ),
+              ),
             const Divider(height: 28),
             Text('Optional stock tracking', style: Theme.of(context).textTheme.titleMedium),
             TextFormField(controller: _stockController, decoration: const InputDecoration(labelText: 'Stock quantity'), keyboardType: const TextInputType.numberWithOptions(decimal: true)),
