@@ -1,11 +1,13 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../models/medicine_model.dart';
 import '../models/user_model.dart';
 import '../routes/app_routes.dart';
 import '../services/dose_service.dart';
+import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/profile_session.dart';
+import '../utils/app_constants.dart';
 import '../widgets/app_header.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -102,6 +104,26 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _snooze(TodayDose todayDose, int minutes) async {
+    final medicine = todayDose.medicine;
+    final medicineId = medicine.id;
+    if (medicineId == null) return;
+    try {
+      await NotificationService.instance.snoozeReminder(
+        medicineId: medicineId,
+        medicineName: medicine.name,
+        minutes: minutes,
+      );
+      if (mounted) {
+        _showMessage('Snoozed ${medicine.name} for $minutes minutes.');
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage('Could not schedule snooze. Check notification permissions.');
+      }
+    }
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
@@ -163,7 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Today’s progress',
+                        const Text('Today\'s progress',
                             style: TextStyle(
                                 color: Colors.white70,
                                 fontWeight: FontWeight.w600)),
@@ -225,6 +247,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   (item) => _DoseCard(
                     item: item,
                     onAction: (action) => _record(item, action),
+                    onSnooze: (minutes) => _snooze(item, minutes),
                   ),
                 ),
                 FutureBuilder<List<Medicine>>(
@@ -303,10 +326,11 @@ class _Greeting extends StatelessWidget {
 }
 
 class _DoseCard extends StatelessWidget {
-  const _DoseCard({required this.item, required this.onAction});
+  const _DoseCard({required this.item, required this.onAction, required this.onSnooze});
 
   final TodayDose item;
   final ValueChanged<String> onAction;
+  final ValueChanged<int> onSnooze;
 
   @override
   Widget build(BuildContext context) {
@@ -323,18 +347,37 @@ class _DoseCard extends StatelessWidget {
             ),
             Chip(label: Text(status[0].toUpperCase() + status.substring(1))),
           ]),
-          Text('${item.medicine.strength ?? 'No strength'} • Scheduled $time'),
-          if (status == 'pending')
-            Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-              TextButton(
-                onPressed: () => onAction('skipped'),
-                child: const Text('Skip'),
-              ),
-              FilledButton(
-                onPressed: () => onAction('taken'),
-                child: const Text('Taken'),
-              ),
-            ]),
+          Text('${item.medicine.strength ?? 'No strength'} - Scheduled $time'),
+          if (status == 'pending') ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                PopupMenuButton<int>(
+                  tooltip: 'Snooze reminder',
+                  onSelected: onSnooze,
+                  itemBuilder: (context) => [
+                    for (final minutes in AppConstants.snoozeMinutesOptions)
+                      PopupMenuItem(value: minutes, child: Text('Snooze ${minutes}m')),
+                  ],
+                  child: const Chip(
+                    avatar: Icon(Icons.snooze, size: 18),
+                    label: Text('Snooze'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => onAction('skipped'),
+                  child: const Text('Skip'),
+                ),
+                FilledButton(
+                  onPressed: () => onAction('taken'),
+                  child: const Text('Taken'),
+                ),
+              ],
+            ),
+          ],
           if (status == 'missed')
             Align(
               alignment: Alignment.centerRight,
