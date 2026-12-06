@@ -1,4 +1,4 @@
-import 'package:sqflite/sqflite.dart';
+﻿import 'package:sqflite/sqflite.dart';
 
 import '../database/database_helper.dart';
 import '../database/database_tables.dart';
@@ -29,28 +29,61 @@ class DoseService {
 
     for (final medicineRow in medicines) {
       final medicine = Medicine.fromMap(medicineRow);
+      if (medicine.isAsNeeded || medicine.scheduleType == Medicine.asNeededSchedule) continue;
       if (!_isActiveOn(medicine, dayStart)) continue;
+      if (!_matchesWeekday(medicine, dayStart)) continue;
+
       final reminders = await db.query(
         DatabaseTables.reminders,
         where: 'medicine_id = ? AND is_enabled = ?',
         whereArgs: [medicine.id, 1],
       );
+
       for (final reminder in reminders) {
-        final parts = (reminder['reminder_time'] as String).split(':');
-        final scheduledAt = DateTime(dayStart.year, dayStart.month, dayStart.day, int.parse(parts[0]), int.parse(parts[1]));
-        if (scheduledAt.isBefore(dayStart) || !scheduledAt.isBefore(dayEnd)) continue;
-        await db.insert(
-          DatabaseTables.doseLogs,
-          {
-            'profile_id': medicine.profileId,
-            'medicine_id': medicine.id,
-            'scheduled_at': scheduledAt.toIso8601String(),
-            'status': 'pending',
-          },
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
+        final time = (reminder['reminder_time'] as String?) ?? '';
+        final parts = time.split(':');
+        if (parts.length != 2) continue;
+        final hour = int.tryParse(parts[0]);
+        final minute = int.tryParse(parts[1]);
+        if (hour == null || minute == null) continue;
+
+        if (medicine.scheduleType == Medicine.intervalSchedule) {
+          final interval = medicine.intervalHours;
+          if (interval == null || interval <= 0) continue;
+          // Generate occurrences starting at the anchor time, repeating every N hours, within the day.
+          var scheduledAt = DateTime(dayStart.year, dayStart.month, dayStart.day, hour, minute);
+          // If the anchor is after day start in a weird case, it's fine; we iterate forward.
+          // Also include occurrences that started earlier in the day by walking forward from anchor.
+          // Anchor is the "start time" - we generate for today only.
+          var guard = 0;
+          while (scheduledAt.isBefore(dayEnd) && guard < 48) {
+            if (!scheduledAt.isBefore(dayStart) && scheduledAt.isBefore(dayEnd)) {
+              await _insertDose(db, medicine, scheduledAt);
+            }
+            scheduledAt = scheduledAt.add(Duration(hours: interval));
+            guard++;
+          }
+        } else {
+          // Fixed schedule (daily or selected weekdays).
+          final scheduledAt = DateTime(dayStart.year, dayStart.month, dayStart.day, hour, minute);
+          if (scheduledAt.isBefore(dayStart) || !scheduledAt.isBefore(dayEnd)) continue;
+          await _insertDose(db, medicine, scheduledAt);
+        }
       }
     }
+  }
+
+  Future<void> _insertDose(DatabaseExecutor db, Medicine medicine, DateTime scheduledAt) async {
+    await db.insert(
+      DatabaseTables.doseLogs,
+      {
+        'profile_id': medicine.profileId,
+        'medicine_id': medicine.id,
+        'scheduled_at': scheduledAt.toIso8601String(),
+        'status': 'pending',
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
   }
 
   Future<void> prepareToday() async {
@@ -67,7 +100,7 @@ class DoseService {
     final rows = await db.rawQuery('''
       SELECT d.*, m.profile_id AS medicine_profile_id, m.medicine_name, m.strength, m.medicine_type, m.instructions,
         m.start_date, m.end_date, m.stock_quantity, m.stock_unit,
-        m.dose_quantity, m.low_stock_threshold, m.is_active, m.created_at
+        m.dose_quantity, m.low_stock_threshold, m.is_active, m.schedule_type, m.interval_hours, m.weekdays, m.is_as_needed, m.created_at
       FROM ${DatabaseTables.doseLogs} d
       INNER JOIN ${DatabaseTables.medicines} m ON m.id = d.medicine_id
       WHERE d.scheduled_at >= ? AND d.scheduled_at < ? AND m.profile_id = ?
@@ -89,6 +122,10 @@ class DoseService {
         'dose_quantity': row['dose_quantity'],
         'low_stock_threshold': row['low_stock_threshold'],
         'is_active': row['is_active'],
+        'schedule_type': row['schedule_type'],
+        'interval_hours': row['interval_hours'],
+        'weekdays': row['weekdays'],
+        'is_as_needed': row['is_as_needed'],
         'created_at': row['created_at'],
       });
       return TodayDose(dose: dose, medicine: medicine);
@@ -199,6 +236,19 @@ class DoseService {
     final start = medicine.startDate == null ? true : !day.isBefore(_dateOnly(medicine.startDate!));
     final end = medicine.endDate == null ? true : !day.isAfter(_dateOnly(medicine.endDate!));
     return start && end;
+  }
+
+  bool _matchesWeekday(Medicine medicine, DateTime day) {
+    if (medicine.scheduleType != Medicine.fixedSchedule) return true;
+    final raw = medicine.weekdays;
+    if (raw == null || raw.trim().isEmpty) return true; // every day
+    final allowed = raw
+        .split(',')
+        .map((v) => int.tryParse(v.trim()))
+        .whereType<int>()
+        .toSet();
+    if (allowed.isEmpty) return true;
+    return allowed.contains(day.weekday); // DateTime weekday: Mon=1..Sun=7
   }
 
   DateTime _dateOnly(DateTime value) => DateTime(value.year, value.month, value.day);
