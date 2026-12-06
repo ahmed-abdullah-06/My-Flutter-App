@@ -7,4 +7,5 @@ abstract final class AppRoutes {
   static const history = '/history';
   static const statistics = '/statistics';
   static const profile = '/profile';
+  static const profileManager = '/profiles';
 }

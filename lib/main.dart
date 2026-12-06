@@ -5,6 +5,7 @@ import 'screens/add_medicine_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/medicines_screen.dart';
+import 'screens/profile_manager_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/profile_setup_screen.dart';
 import 'screens/splash_screen.dart';
@@ -31,6 +32,7 @@ class MedTimePlusApp extends StatelessWidget {
       routes: {
         AppRoutes.profileSetup: (_) => const ProfileSetupScreen(),
         AppRoutes.addMedicine: (_) => const AddMedicineScreen(),
+        AppRoutes.profileManager: (_) => const ProfileManagerScreen(),
       },
     );
   }
