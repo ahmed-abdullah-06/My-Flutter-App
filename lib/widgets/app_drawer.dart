@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../routes/app_routes.dart';
+
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key, required this.onNavigate});
 
@@ -62,6 +64,23 @@ class AppDrawer extends StatelessWidget {
                     },
                   ),
                 )),
+            const Divider(height: 18),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: ListTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: const Text('Refill overview'),
+                subtitle: const Text('Estimated run-out dates'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                onTap: () {
+                  final navigator = Navigator.of(context);
+                  navigator.pop();
+                  navigator.pushNamed(AppRoutes.refillOverview);
+                },
+              ),
+            ),
             const Spacer(),
             const Padding(
               padding: EdgeInsets.all(20),

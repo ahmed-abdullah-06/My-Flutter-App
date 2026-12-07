@@ -8,6 +8,7 @@ import 'screens/medicines_screen.dart';
 import 'screens/profile_manager_screen.dart';
 import 'screens/profile_screen.dart';
 import 'screens/profile_setup_screen.dart';
+import 'screens/refill_overview_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/statistics_screen.dart';
 import 'utils/app_colors.dart';
@@ -33,6 +34,7 @@ class MedTimePlusApp extends StatelessWidget {
         AppRoutes.profileSetup: (_) => const ProfileSetupScreen(),
         AppRoutes.addMedicine: (_) => const AddMedicineScreen(),
         AppRoutes.profileManager: (_) => const ProfileManagerScreen(),
+        AppRoutes.refillOverview: (_) => const RefillOverviewScreen(),
       },
     );
   }

@@ -4,9 +4,16 @@ import '../main.dart';
 import 'profile_switcher.dart';
 
 class AppHeader extends StatelessWidget implements PreferredSizeWidget {
-  const AppHeader({super.key, this.showProfileSwitcher = false});
+  const AppHeader({
+    super.key,
+    this.showProfileSwitcher = false,
+    this.showBack = false,
+  });
 
   final bool showProfileSwitcher;
+
+  /// Shows a back arrow for screens opened as a pushed route.
+  final bool showBack;
 
   @override
   Size get preferredSize => const Size.fromHeight(44);
@@ -18,16 +25,25 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       leadingWidth: 52,
-      leading: Padding(
-        padding: const EdgeInsets.only(left: 20, top: 6, bottom: 6),
-        child: Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFF2459A9),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: const Icon(Icons.favorite, color: Colors.white, size: 18),
-        ),
-      ),
+      leading: showBack
+          ? Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: IconButton(
+                tooltip: 'Back',
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              ),
+            )
+          : Padding(
+              padding: const EdgeInsets.only(left: 20, top: 6, bottom: 6),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2459A9),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Icon(Icons.favorite, color: Colors.white, size: 18),
+              ),
+            ),
       title: const Text(
         'MedTime Plus',
         style: TextStyle(
@@ -38,17 +54,18 @@ class AppHeader extends StatelessWidget implements PreferredSizeWidget {
       ),
       actions: [
         if (showProfileSwitcher) const ProfileSwitcherButton(),
-        IconButton(
-          tooltip: 'Menu',
-          onPressed: () => AppNavigationScope.of(context)?.openMenu(),
-          icon: const Icon(Icons.menu_rounded, size: 19),
-          style: IconButton.styleFrom(
-            backgroundColor: const Color(0xFFF2F5F9),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
+        if (!showBack)
+          IconButton(
+            tooltip: 'Menu',
+            onPressed: () => AppNavigationScope.of(context)?.openMenu(),
+            icon: const Icon(Icons.menu_rounded, size: 19),
+            style: IconButton.styleFrom(
+              backgroundColor: const Color(0xFFF2F5F9),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(9),
+              ),
             ),
           ),
-        ),
         const SizedBox(width: 12),
       ],
     );
