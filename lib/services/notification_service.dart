@@ -16,6 +16,7 @@ class NotificationService {
 
   static final NotificationService instance = NotificationService._();
   static const _channelId = 'medicine_reminders';
+  static const _refillChannelId = 'refill_reminders';
   static const _testNotificationId = 900000;
   static const _actionSnooze10 = 'snooze_10';
   static const _actionSnooze15 = 'snooze_15';
@@ -197,6 +198,69 @@ class NotificationService {
       androidScheduleMode: _scheduleMode,
       payload: 'snooze:$medicineId',
     );
+  }
+
+  /// Schedules the refill heads-up for one medicine.
+  ///
+  /// The notification fires at [AppConstants.refillReminderHour] on the lead
+  /// date ([AppConstants.refillReminderLeadDays] before [runOutDate]). If that
+  /// moment has already passed, it is scheduled a short fallback delay from
+  /// now so the heads-up still arrives before a still-valid run-out date.
+  Future<void> scheduleRefillReminder({
+    required int medicineId,
+    required String medicineName,
+    required int profileId,
+    required DateTime runOutDate,
+  }) async {
+    await initialize();
+    final notificationId = AppConstants.refillNotificationId(medicineId);
+    await _plugin.cancel(id: notificationId);
+
+    final runOutDay = DateTime(runOutDate.year, runOutDate.month, runOutDate.day);
+    final leadDate = runOutDay.subtract(
+      const Duration(days: AppConstants.refillReminderLeadDays),
+    );
+    final now = tz.TZDateTime.now(tz.local);
+    var scheduled = tz.TZDateTime(
+      tz.local,
+      leadDate.year,
+      leadDate.month,
+      leadDate.day,
+      AppConstants.refillReminderHour,
+    );
+    if (!scheduled.isAfter(now)) {
+      final runOutEnd = tz.TZDateTime(
+        tz.local,
+        runOutDay.year,
+        runOutDay.month,
+        runOutDay.day,
+        23,
+        59,
+      );
+      if (!runOutEnd.isAfter(now)) return; // run-out day already over
+      final fallback = now.add(AppConstants.refillReminderFallbackDelay);
+      if (!fallback.isBefore(runOutEnd)) return;
+      scheduled = fallback;
+    }
+
+    final profileName = await _profileLabel(profileId);
+    final dateLabel = '${runOutDay.day}/${runOutDay.month}/${runOutDay.year}';
+    await _plugin.zonedSchedule(
+      id: notificationId,
+      title: 'Refill heads-up ($profileName)',
+      body: '$medicineName may run out around $dateLabel. '
+          'Estimate only - check your supply before then.',
+      scheduledDate: scheduled,
+      notificationDetails: _refillNotificationDetails(),
+      androidScheduleMode: _scheduleMode,
+      payload: 'refill:$medicineId',
+    );
+  }
+
+  /// Cancels the refill heads-up owned by one medicine.
+  Future<void> cancelRefillReminder(int medicineId) async {
+    await initialize();
+    await _plugin.cancel(id: AppConstants.refillNotificationId(medicineId));
   }
 
   Future<void> _scheduleForMedicine(Medicine medicine) async {
@@ -381,6 +445,19 @@ class NotificationService {
         importance: Importance.high,
         priority: Priority.high,
         actions: actions,
+      ),
+    );
+  }
+
+  NotificationDetails _refillNotificationDetails() {
+    return const NotificationDetails(
+      android: AndroidNotificationDetails(
+        _refillChannelId,
+        'Refill reminders',
+        channelDescription:
+            'Informational heads-up before a medicine is estimated to run out.',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
       ),
     );
   }

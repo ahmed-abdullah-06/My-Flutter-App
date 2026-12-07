@@ -40,4 +40,26 @@ abstract final class AppConstants {
   /// (which are medicineId * 100 + index).
   static int snoozeNotificationId(int medicineId, int minutes) =>
       1000000 + medicineId * 100 + minutes;
+
+  /// How many days before the predicted run-out date a refill reminder fires.
+  static const int refillReminderLeadDays = 3;
+
+  /// Local hour (24h) used for the refill reminder.
+  static const int refillReminderHour = 9;
+
+  /// Delay used when the lead date has already passed but stock still lasts.
+  ///
+  /// This keeps the heads-up ahead of the predicted run-out even when the
+  /// forecast is created inside the lead window.
+  static const Duration refillReminderFallbackDelay = Duration(minutes: 30);
+
+  /// Start of the notification ID range reserved for refill reminders.
+  ///
+  /// Reminder IDs occupy `medicineId * 100 + index` and snooze IDs start at
+  /// 1,000,000, so this separate block keeps all three ranges disjoint.
+  static const int refillNotificationIdBase = 3000000;
+
+  /// Stable notification ID for the refill reminder of one medicine.
+  static int refillNotificationId(int medicineId) =>
+      refillNotificationIdBase + medicineId;
 }
