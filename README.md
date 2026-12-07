@@ -26,6 +26,7 @@ MedTime Plus is an **offline Android** medication reminder and tracking organise
 ### Additional
 - Daily and 7-day adherence statistics with taken/missed/skipped counts.
 - Stock quantity, unit, dose quantity and low-stock threshold; stock is deducted only for Taken doses inside one transaction.
+- Refill overview (Navigation drawer) predicting stock run-out dates, with an informational heads-up notification before the estimated run-out date.
 - Active/Completed medicine tabs.
 - Confirmation dialogs for deactivating, late corrections and clearing local data.
 
@@ -102,6 +103,7 @@ lib/
     dose_service.dart           Dose generation, reconciliation, Taken/Skipped/stock
     statistics_service.dart     Daily/weekly counts and adherence
     history_service.dart        Date-filtered joined dose history
+    refill_service.dart         Run-out prediction and refill notification refresh
   screens/
     splash_screen.dart          Init, profile check, routing
     profile_setup_screen.dart   First-launch profile form and permission rationale
@@ -111,6 +113,7 @@ lib/
     medicine_details_screen.dart
     history_screen.dart         Date filter, search, late correction
     statistics_screen.dart
+    refill_overview_screen.dart Predicted run-out dates and refill status
     profile_screen.dart         Active profile, permission status, clear data, About
     profile_manager_screen.dart Add, edit, delete and switch local profiles
   widgets/
@@ -204,6 +207,7 @@ becomes active when no setting exists.
 - **Stable IDs:** notification ID = `medicineId * 100 + reminder index` (max 99 times per medicine). Editing a medicine cancels the whole reserved ID range before rescheduling, so no stale alarm remains.
 - **Reboot:** the plugin boot receiver restores schedules. This must be verified on a physical device; restoration behaviour depends on the device and plugin version.
 - `rescheduleAllReminders()` runs at startup and rebuilds every active schedule, which also repairs alarms after edits, reboots and timezone changes.
+- **Refill heads-up:** `RefillService` supplies the predicted run-out date and `NotificationService` schedules it on a separate `refill_reminders` channel. It fires at 09:00 three days before the estimate; if that lead moment has already passed but the run-out day is not over, a fallback delay of 30 minutes is used. Refill IDs are `3,000,000 + medicineId`, outside the reminder and snooze ranges. Schedules are refreshed after startup, medicine save/create, a Taken or Taken-late dose (stock deduction), deactivation and profile deletion.
 
 ---
 
@@ -215,6 +219,7 @@ becomes active when no setting exists.
 - **Late Taken:** a pending dose inside the grace window can be marked Taken normally. A Missed dose can be converted to Taken from Home or History using **Taken late**: `scheduled_at` is unchanged, `action_at` is the real time, and stock is deducted once inside a transaction.
 - **Double action prevention:** updates use `WHERE id = ? AND status = ?`, so the same scheduled dose cannot be recorded twice.
 - **Stock:** deducted only for Taken (including Taken late). Skipped and Missed never deduct. Stock units and dose quantity are checked in the form; negative stock is rejected.
+- **Refill forecast:** the overview lists the active profile's active medicines and predicts when stock runs out from `stock_quantity`, `dose_quantity` and the saved schedule. Fixed times respect selected weekdays, interval schedules repeat within each day, and doses already past today are not counted again. The forecast stops at the course end date and is capped at one year. As-needed medicines are skipped unless recorded Taken doses in the last 30 days provide an observed daily usage rate. Missing stock or dose quantity shows **"Not tracked"** instead of inventing a date.
 - **Adherence:** `taken / (taken + missed + skipped) * 100`. Future pending doses are excluded. If there is no completed dose, the UI shows **"No dose data yet"** instead of dividing by zero.
 
 ---
@@ -224,7 +229,8 @@ becomes active when no setting exists.
 ### Automated (run with `flutter test`)
 - Navigation shell smoke test.
 - Adherence formula and zero-data handling.
-- Stable notification ID generation and non-collision.
+- Stable notification ID generation and non-collision (including refill IDs).
+- Refill prediction for fixed times, weekdays, interval schedules, as-needed history, course end and missing stock.
 - Model `toMap`/`fromMap` round trips for all four records.
 
 ### Manual checklist (run on a physical Android device)
@@ -244,6 +250,9 @@ becomes active when no setting exists.
 - [ ] Taken deducts stock and stores action time; Skipped/Missed do not.
 - [ ] Late Taken keeps the original scheduled time.
 - [ ] Low-stock warning appears at and below the threshold.
+- [ ] Refill overview opens from the drawer and shows run-out dates for the active profile only.
+- [ ] Editing stock or the schedule changes the predicted run-out date and refreshes the refill heads-up.
+- [ ] An as-needed medicine appears only after a Taken dose; a scheduled medicine without stock shows "Not tracked".
 - [ ] History filters (Today, 7 days, 30 days, custom date) and name search.
 - [ ] Statistics: mixed statuses, zero-data message, future pending excluded.
 - [ ] Reboot restoration (if configured on the test device).
@@ -259,6 +268,7 @@ becomes active when no setting exists.
 - If the timezone cannot be detected, `Africa/Cairo` is used; changing zone requires reopening the app to rebuild schedules.
 - Reboot restoration depends on the device and plugin behaviour; verify before relying on it.
 - Adherence reflects recorded actions and cannot verify that medicine was actually taken.
+- Refill estimates depend on the stock and dose quantities the user enters and on doses recorded as Taken; real-world supply changes are not detected automatically.
 - Dark mode, charts, photos and export are not implemented.
 - Release APK is debug-signed (see §3).
 

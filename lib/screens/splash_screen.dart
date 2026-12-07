@@ -5,6 +5,7 @@ import '../database/database_helper.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/profile_session.dart';
+import '../services/refill_service.dart';
 import '../utils/app_colors.dart';
 import '../main.dart';
 import 'profile_setup_screen.dart';
@@ -42,6 +43,7 @@ class _SplashScreenState extends State<SplashScreen> {
     if (defaultTargetPlatform == TargetPlatform.android) {
       await NotificationService.instance.initialize();
       await NotificationService.instance.rescheduleAllReminders();
+      await RefillService.instance.rescheduleAll();
     }
 
     // 3. Decide whether this is the first launch and load the active profile.

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/dose_service.dart';
 import '../services/history_service.dart';
 import '../services/profile_session.dart';
+import '../services/refill_service.dart';
 import '../widgets/app_header.dart';
 
 enum _HistoryFilter { today, lastSevenDays, lastThirtyDays, custom }
@@ -102,6 +103,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (confirmed != true) return;
     try {
       await _doseService.markMissedAsTaken(record.dose.id!);
+      try {
+        await RefillService.instance
+            .rescheduleForMedicine(record.dose.medicineId);
+      } catch (_) {
+        // The dose is recorded; a failed notification must not undo it.
+      }
       if (mounted) setState(_reload);
     } catch (error) {
       if (mounted) {

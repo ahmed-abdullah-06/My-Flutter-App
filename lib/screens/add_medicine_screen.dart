@@ -5,6 +5,7 @@ import '../models/reminder_model.dart';
 import '../services/medicine_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_session.dart';
+import '../services/refill_service.dart';
 import '../services/reminder_service.dart';
 import '../utils/app_constants.dart';
 import '../widgets/app_header.dart';
@@ -265,6 +266,7 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
       final medicineId = await _medicineService.saveMedicineWithReminders(medicine, reminders);
       try {
         await NotificationService.instance.rescheduleMedicineReminders(medicineId);
+        await RefillService.instance.rescheduleForMedicine(medicineId);
       } catch (_) {
         if (mounted) {
           _showError('Medicine saved, but reminders could not be scheduled. Check notification permissions.');

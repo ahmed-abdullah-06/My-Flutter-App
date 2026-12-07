@@ -5,6 +5,7 @@ import '../models/user_model.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/profile_session.dart';
+import '../services/refill_service.dart';
 import '../widgets/app_header.dart';
 import '../widgets/profile_form_dialog.dart';
 
@@ -126,6 +127,7 @@ class _ProfileManagerScreenState extends State<ProfileManagerScreen> {
       if (defaultTargetPlatform == TargetPlatform.android) {
         await NotificationService.instance.cancelAllReminders();
         await NotificationService.instance.rescheduleAllReminders();
+        await RefillService.instance.rescheduleAll();
       }
       if (mounted) {
         setState(_reload);

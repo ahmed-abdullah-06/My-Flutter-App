@@ -7,6 +7,7 @@ import '../services/dose_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/profile_session.dart';
+import '../services/refill_service.dart';
 import '../utils/app_constants.dart';
 import '../widgets/app_header.dart';
 
@@ -95,6 +96,16 @@ class _HomeScreenState extends State<HomeScreen> {
           await _doseService.markMissedAsTaken(doseId);
         case 'skipped':
           await _doseService.markAsSkipped(doseId);
+      }
+      // Taken (including late) deducts stock, so refresh the refill forecast
+      // and its heads-up notification for this medicine.
+      final medicineId = todayDose.medicine.id;
+      if (action != 'skipped' && medicineId != null) {
+        try {
+          await RefillService.instance.rescheduleForMedicine(medicineId);
+        } catch (_) {
+          // Stock is already saved; a failed notification must not block it.
+        }
       }
       if (mounted) setState(_reload);
     } catch (error) {

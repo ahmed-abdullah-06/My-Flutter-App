@@ -4,6 +4,7 @@ import '../models/medicine_model.dart';
 import '../models/reminder_model.dart';
 import '../services/medicine_service.dart';
 import '../services/notification_service.dart';
+import '../services/refill_service.dart';
 import '../services/reminder_service.dart';
 import 'add_medicine_screen.dart';
 import '../widgets/app_header.dart';
@@ -45,6 +46,7 @@ class _MedicineDetailsScreenState extends State<MedicineDetailsScreen> {
     if (confirmed != true) return;
     await MedicineService().deactivateMedicine(widget.medicine.id!);
     await NotificationService.instance.cancelMedicineReminders(widget.medicine.id!);
+    await RefillService.instance.cancelForMedicine(widget.medicine.id!);
     if (mounted) Navigator.pop(context, true);
   }
 
