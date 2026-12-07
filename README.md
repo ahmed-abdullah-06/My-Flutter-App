@@ -195,7 +195,6 @@ becomes active when no setting exists.
 ---
 
 ## 6. Notification behaviour
-
 - The plugin version is pinned in `pubspec.lock` (**23.0.2**). Android setup follows that version's README: `POST_NOTIFICATIONS`, `VIBRATE`, `RECEIVE_BOOT_COMPLETED` and `SCHEDULE_EXACT_ALARM` permissions; `ScheduledNotificationReceiver` and `ScheduledNotificationBootReceiver` are declared; desugaring is enabled; `compileSdk = 37`.
 - `android/app/src/main/res/raw/keep.xml` keeps `ic_notification` so release resource shrinking cannot remove the icon.
 - **Timezone:** `flutter_timezone` supplies the device IANA zone and `tz.setLocalLocation(...)` is called before scheduling. Without this, `timezone` defaults to UTC and daily alarms fire at the wrong local hour. If detection fails, `Africa/Cairo` is used as a documented fallback. After a timezone change, reopening the app rebuilds all schedules.
