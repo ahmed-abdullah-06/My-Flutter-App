@@ -28,4 +28,18 @@ void main() {
   test('overdue grace window is one hour', () {
     expect(AppConstants.overdueGrace, const Duration(minutes: 60));
   });
+
+  test('refill notification IDs stay outside reminder and snooze ranges', () {
+    for (final medicineId in [1, 2, 99, 1000]) {
+      final refillId = AppConstants.refillNotificationId(medicineId);
+      expect(
+        AppConstants.notificationIdsForMedicine(medicineId),
+        isNot(contains(refillId)),
+      );
+      expect(refillId, isNot(
+        AppConstants.snoozeNotificationId(medicineId, 30),
+      ));
+    }
+    expect(AppConstants.refillReminderLeadDays, 3);
+  });
 }
