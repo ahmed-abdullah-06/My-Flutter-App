@@ -24,6 +24,7 @@ MedTime Plus is an **offline Android** medication reminder and tracking organise
 - Searchable, date-filtered dose history.
 
 ### Additional
+- Statistics screen with `fl_chart` visuals: adherence per medicine, current and best adherence streak, a Monday-to-Sunday heatmap, a 30-day trend line, a dose-breakdown pie chart and daily/7-day summaries.
 - Daily and 7-day adherence statistics with taken/missed/skipped counts.
 - Stock quantity, unit, dose quantity and low-stock threshold; stock is deducted only for Taken doses inside one transaction.
 - Refill overview (Navigation drawer) predicting stock run-out dates, with an informational heads-up notification before the estimated run-out date.
@@ -31,7 +32,7 @@ MedTime Plus is an **offline Android** medication reminder and tracking organise
 - Confirmation dialogs for deactivating, late corrections and clearing local data.
 
 ### Optional / not included
-Dark mode, custom notification sounds, medicine photos, chart package (`fl_chart`) and history export are intentionally out of scope for this release. The dark-appearance setting is shown as informational only.
+Dark mode, custom notification sounds, medicine photos and history export are intentionally out of scope for this release. The dark-appearance setting is shown as informational only.
 
 ---
 
@@ -45,6 +46,7 @@ Dark mode, custom notification sounds, medicine photos, chart package (`fl_chart
 | `flutter_local_notifications` (23.0.2) | Schedule and show local notifications |
 | `timezone` | Timezone-aware `TZDateTime` scheduling |
 | `flutter_timezone` | Read the device IANA timezone at startup |
+| `fl_chart` (1.3.2) | Bar, line and pie charts on the statistics screen |
 | `cupertino_icons`, `flutter_lints` | Icons and recommended lint rules |
 
 No Firebase, backend, cloud sync, internet permission or online login is used.
@@ -101,7 +103,7 @@ lib/
     reminder_service.dart       Reminder queries
     notification_service.dart   Timezone, permissions, schedule/cancel/reschedule
     dose_service.dart           Dose generation, reconciliation, Taken/Skipped/stock
-    statistics_service.dart     Daily/weekly counts and adherence
+    statistics_service.dart     Adherence, per-medicine, streak, heatmap and trend metrics
     history_service.dart        Date-filtered joined dose history
     refill_service.dart         Run-out prediction and refill notification refresh
   screens/
@@ -112,7 +114,7 @@ lib/
     medicines_screen.dart       Active/Completed list and search
     medicine_details_screen.dart
     history_screen.dart         Date filter, search, late correction
-    statistics_screen.dart
+    statistics_screen.dart      fl_chart dashboard: streak, heatmap, trend, per medicine
     refill_overview_screen.dart Predicted run-out dates and refill status
     profile_screen.dart         Active profile, permission status, clear data, About
     profile_manager_screen.dart Add, edit, delete and switch local profiles
@@ -129,7 +131,7 @@ lib/
     app_constants.dart          Stable notification IDs, grace window, limits
 test/
   widget_test.dart              Navigation shell smoke test
-  statistics_test.dart          Adherence formula and zero-data case
+  statistics_test.dart          Adherence, per-day and streak calculations
   app_constants_test.dart       Stable ID uniqueness
   model_test.dart               Model mapping round trips
 android/app/src/main/res/raw/keep.xml   Keeps notification icon in release builds
@@ -221,6 +223,11 @@ becomes active when no setting exists.
 - **Stock:** deducted only for Taken (including Taken late). Skipped and Missed never deduct. Stock units and dose quantity are checked in the form; negative stock is rejected.
 - **Refill forecast:** the overview lists the active profile's active medicines and predicts when stock runs out from `stock_quantity`, `dose_quantity` and the saved schedule. Fixed times respect selected weekdays, interval schedules repeat within each day, and doses already past today are not counted again. The forecast stops at the course end date and is capped at one year. As-needed medicines are skipped unless recorded Taken doses in the last 30 days provide an observed daily usage rate. Missing stock or dose quantity shows **"Not tracked"** instead of inventing a date.
 - **Adherence:** `taken / (taken + missed + skipped) * 100`. Future pending doses are excluded. If there is no completed dose, the UI shows **"No dose data yet"** instead of dividing by zero.
+- **Adherence by medicine:** the same formula grouped by `medicine_id` over the last 30 days, ordered best adherence first. Medicines with no completed dose in the window are omitted because there is nothing to divide by.
+- **Streaks:** a streak day has at least one completed dose and **all** completed doses were Taken; a Missed or Skipped dose breaks it. Days without completed doses are skipped rather than counted, so a weekday-only medicine is not penalised on its off days. The current streak walks back from today; the best streak scans the profile's full history. The pure calculation is `StatisticsService.computeStreak` and is unit tested.
+- **Weekly heatmap:** the current calendar week (Monday–Sunday) with one cell per day, coloured green at 100%, amber at 50–99%, red below 50% and grey when no dose was completed. Future days and days without completed doses stay grey.
+- **30-day trend:** daily adherence for the last 30 days including today. Days without completed doses leave a gap in the line instead of plotting an invented 0%.
+- **Statistics scoping:** every metric query filters `dose_logs.profile_id` to the active profile, so switching profiles refreshes the whole dashboard.
 
 ---
 
@@ -228,7 +235,8 @@ becomes active when no setting exists.
 
 ### Automated (run with `flutter test`)
 - Navigation shell smoke test.
-- Adherence formula and zero-data handling.
+- Adherence formula, zero-data handling, per-medicine and per-day adherence.
+- Streak rules: consecutive fully-taken days, neutral days without completed doses, Missed/Skipped breaks, today without data, best longer than current, future entries ignored and empty history.
 - Stable notification ID generation and non-collision (including refill IDs).
 - Refill prediction for fixed times, weekdays, interval schedules, as-needed history, course end and missing stock.
 - Model `toMap`/`fromMap` round trips for all four records.
@@ -255,6 +263,7 @@ becomes active when no setting exists.
 - [ ] An as-needed medicine appears only after a Taken dose; a scheduled medicine without stock shows "Not tracked".
 - [ ] History filters (Today, 7 days, 30 days, custom date) and name search.
 - [ ] Statistics: mixed statuses, zero-data message, future pending excluded.
+- [ ] Statistics shows per-medicine bars, current/best streak, this week's heatmap and the 30-day trend, and all values change when the active profile is switched.
 - [ ] Reboot restoration (if configured on the test device).
 - [ ] `flutter analyze` clean; `flutter build apk --release` installs and runs.
 
@@ -269,7 +278,7 @@ becomes active when no setting exists.
 - Reboot restoration depends on the device and plugin behaviour; verify before relying on it.
 - Adherence reflects recorded actions and cannot verify that medicine was actually taken.
 - Refill estimates depend on the stock and dose quantities the user enters and on doses recorded as Taken; real-world supply changes are not detected automatically.
-- Dark mode, charts, photos and export are not implemented.
+- Dark mode, medicine photos and export are not implemented.
 - Release APK is debug-signed (see §3).
 
 ---
