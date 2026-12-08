@@ -52,39 +52,77 @@ class AppDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            ...destinations.map((destination) => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: ListTile(
-                    leading: Icon(destination.icon),
-                    title: Text(destination.label),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    onTap: () {
-                      Navigator.pop(context);
-                      onNavigate(destination.index);
-                    },
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  ...destinations.map((destination) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: ListTile(
+                          leading: Icon(destination.icon),
+                          title: Text(destination.label),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          onTap: () {
+                            Navigator.pop(context);
+                            onNavigate(destination.index);
+                          },
+                        ),
+                      )),
+                  const Divider(height: 18),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: ListTile(
+                      leading: const Icon(Icons.monitor_heart_outlined),
+                      title: const Text('Vitals'),
+                      subtitle: const Text('Add and review readings'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.pushNamed(AppRoutes.vitals);
+                      },
+                    ),
                   ),
-                )),
-            const Divider(height: 18),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: ListTile(
-                leading: const Icon(Icons.inventory_2_outlined),
-                title: const Text('Refill overview'),
-                subtitle: const Text('Estimated run-out dates'),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                onTap: () {
-                  final navigator = Navigator.of(context);
-                  navigator.pop();
-                  navigator.pushNamed(AppRoutes.refillOverview);
-                },
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: ListTile(
+                      leading: const Icon(Icons.insights_outlined),
+                      title: const Text('Vitals charts'),
+                      subtitle: const Text('7, 30 and 90 day trends'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.pushNamed(AppRoutes.vitalsCharts);
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: ListTile(
+                      leading: const Icon(Icons.inventory_2_outlined),
+                      title: const Text('Refill overview'),
+                      subtitle: const Text('Estimated run-out dates'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.pushNamed(AppRoutes.refillOverview);
+                      },
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('MedTime Plus'),
+                  ),
+                ],
               ),
-            ),
-            const Spacer(),
-            const Padding(
-              padding: EdgeInsets.all(20),
-              child: Text('MedTime Plus'),
             ),
           ],
         ),

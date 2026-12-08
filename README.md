@@ -28,6 +28,8 @@ MedTime Plus is an **offline Android** medication reminder and tracking organise
 - Daily and 7-day adherence statistics with taken/missed/skipped counts.
 - Stock quantity, unit, dose quantity and low-stock threshold; stock is deducted only for Taken doses inside one transaction.
 - Refill overview (Navigation drawer) predicting stock run-out dates, with an informational heads-up notification before the estimated run-out date.
+- Vitals log (Navigation drawer) storing blood pressure, blood sugar, heart rate, weight and temperature readings with date, time and note per active profile; readings can be edited or deleted.
+- Vitals charts (Navigation drawer) with `fl_chart` 7, 30 and 90 day trends and red highlighting for readings outside general reference bands.
 - Active/Completed medicine tabs.
 - Confirmation dialogs for deactivating, late corrections and clearing local data.
 
@@ -93,6 +95,7 @@ lib/
     medicine_model.dart         Medicine
     reminder_model.dart         Reminder
     dose_log_model.dart         DoseLog
+    vitals_log_model.dart       VitalsLog reading
   database/
     database_helper.dart        Singleton, schema v3, foreign keys
     database_tables.dart        Table name constants
@@ -106,6 +109,7 @@ lib/
     statistics_service.dart     Adherence, per-medicine, streak, heatmap and trend metrics
     history_service.dart        Date-filtered joined dose history
     refill_service.dart         Run-out prediction and refill notification refresh
+    vitals_service.dart         Profile-scoped vitals CRUD and date-range queries
   screens/
     splash_screen.dart          Init, profile check, routing
     profile_setup_screen.dart   First-launch profile form and permission rationale
@@ -116,6 +120,9 @@ lib/
     history_screen.dart         Date filter, search, late correction
     statistics_screen.dart      fl_chart dashboard: streak, heatmap, trend, per medicine
     refill_overview_screen.dart Predicted run-out dates and refill status
+    vitals_screen.dart          Vitals list with add, edit and delete
+    vitals_log_form_screen.dart Add/Edit vitals reading with date, time and note
+    vitals_charts_screen.dart   fl_chart 7/30/90 day trends and out-of-range highlights
     profile_screen.dart         Active profile, permission status, clear data, About
     profile_manager_screen.dart Add, edit, delete and switch local profiles
   widgets/
@@ -123,17 +130,20 @@ lib/
     app_drawer.dart             Navigation drawer
     profile_switcher.dart       Home app bar chip and profile bottom sheet
     profile_form_dialog.dart    Shared add/edit profile form
+    vital_style.dart            Vitals icons and accent colours
   routes/
     app_routes.dart             Named route constants
   utils/
     app_colors.dart             Blueprint colour palette
     app_theme.dart              Material 3 theme
     app_constants.dart          Stable notification IDs, grace window, limits
+    vital_reference.dart        General vitals reference bands and formatting
 test/
   widget_test.dart              Navigation shell smoke test
   statistics_test.dart          Adherence, per-day and streak calculations
   app_constants_test.dart       Stable ID uniqueness
   model_test.dart               Model mapping round trips
+  vitals_test.dart              Vitals model round trip and reference ranges
 android/app/src/main/res/raw/keep.xml   Keeps notification icon in release builds
 ```
 
@@ -195,7 +205,20 @@ becomes active when no setting exists.
 | quantity_taken | REAL NULL | Recorded amount |
 | UNIQUE | (medicine_id, scheduled_at) | Prevents duplicate doses |
 
-**Relationships:** each profile owns its medicines, reminders and dose logs; one medicine has many reminders and many dose logs. Deactivating a medicine stops future reminders but preserves history. Deleting one profile removes that profile's medicines and records in one transaction and keeps at least one profile. Clearing local data deletes all tables in one transaction.
+### `vitals_logs`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY AUTOINCREMENT | Reading ID |
+| profile_id | INTEGER NOT NULL DEFAULT 1 | Owning profile (logical link) |
+| recorded_at | TEXT NOT NULL | ISO 8601 date and time entered by the user |
+| vital_type | TEXT NOT NULL | `blood_pressure`, `blood_glucose`, `heart_rate`, `weight`, `temperature` |
+| value | REAL NOT NULL | Primary value; systolic for blood pressure |
+| secondary_value | REAL NULL | Diastolic for blood pressure |
+| unit | TEXT NULL | Unit captured with the reading |
+| note | TEXT NULL | Optional user note |
+| created_at | TEXT NOT NULL | ISO 8601 |
+
+**Relationships:** each profile owns its medicines, reminders and dose logs; one medicine has many reminders and many dose logs. Each profile also owns its vitals readings. Deactivating a medicine stops future reminders but preserves history. Deleting one profile removes that profile's medicines, records and vitals readings in one transaction and keeps at least one profile. Clearing local data deletes all tables in one transaction.
 
 ---
 
@@ -228,6 +251,8 @@ becomes active when no setting exists.
 - **Weekly heatmap:** the current calendar week (Monday–Sunday) with one cell per day, coloured green at 100%, amber at 50–99%, red below 50% and grey when no dose was completed. Future days and days without completed doses stay grey.
 - **30-day trend:** daily adherence for the last 30 days including today. Days without completed doses leave a gap in the line instead of plotting an invented 0%.
 - **Statistics scoping:** every metric query filters `dose_logs.profile_id` to the active profile, so switching profiles refreshes the whole dashboard.
+- **Vitals:** readings are saved in `vitals_logs` with the active profile id, the entered date/time and an optional note; blood pressure stores systolic in `value` and diastolic in `secondary_value`. The list, edit and delete actions are scoped to the active profile. Chart ranges are 7, 30 or 90 days including today, filtered by `recorded_at`.
+- **Vitals reference bands:** general bands (blood pressure 90–140/60–90 mmHg, blood sugar 70–140 mg/dL, heart rate 60–100 bpm, temperature 36.1–37.2 °C) only highlight readings in the UI. Weight has no built-in band because it depends on the person. Bands are not personalised targets and the app never diagnoses or recommends treatment.
 
 ---
 
@@ -240,6 +265,7 @@ becomes active when no setting exists.
 - Stable notification ID generation and non-collision (including refill IDs).
 - Refill prediction for fixed times, weekdays, interval schedules, as-needed history, course end and missing stock.
 - Model `toMap`/`fromMap` round trips for all four records.
+- Vitals model round trip, reference-band checks and fallback labels for unknown vital types.
 
 ### Manual checklist (run on a physical Android device)
 - [ ] First launch shows Splash → Profile Setup → Home; the first profile survives restart.
@@ -264,6 +290,9 @@ becomes active when no setting exists.
 - [ ] History filters (Today, 7 days, 30 days, custom date) and name search.
 - [ ] Statistics: mixed statuses, zero-data message, future pending excluded.
 - [ ] Statistics shows per-medicine bars, current/best streak, this week's heatmap and the 30-day trend, and all values change when the active profile is switched.
+- [ ] Vitals opens from the drawer, saves a reading with date, time and note, and edits and deletes it.
+- [ ] Blood pressure stores systolic and diastolic; weight and temperature keep one decimal.
+- [ ] Vitals charts switch between 7, 30 and 90 days and red-flag out-of-range readings while weight shows no band.
 - [ ] Reboot restoration (if configured on the test device).
 - [ ] `flutter analyze` clean; `flutter build apk --release` installs and runs.
 
