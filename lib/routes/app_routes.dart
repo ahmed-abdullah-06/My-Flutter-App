@@ -9,4 +9,6 @@ abstract final class AppRoutes {
   static const profile = '/profile';
   static const profileManager = '/profiles';
   static const refillOverview = '/refill-overview';
+  static const vitals = '/vitals';
+  static const vitalsCharts = '/vitals-charts';
 }
