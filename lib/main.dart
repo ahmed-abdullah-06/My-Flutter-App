@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'routes/app_routes.dart';
 import 'screens/add_medicine_screen.dart';
+import 'screens/appointments_screen.dart';
+import 'screens/doctors_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/medicines_screen.dart';
@@ -11,6 +13,7 @@ import 'screens/profile_setup_screen.dart';
 import 'screens/refill_overview_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/statistics_screen.dart';
+import 'screens/symptoms_screen.dart';
 import 'screens/vitals_charts_screen.dart';
 import 'screens/vitals_screen.dart';
 import 'utils/app_colors.dart';
@@ -39,6 +42,9 @@ class MedTimePlusApp extends StatelessWidget {
         AppRoutes.refillOverview: (_) => const RefillOverviewScreen(),
         AppRoutes.vitals: (_) => const VitalsScreen(),
         AppRoutes.vitalsCharts: (_) => const VitalsChartsScreen(),
+        AppRoutes.symptoms: (_) => const SymptomsScreen(),
+        AppRoutes.doctors: (_) => const DoctorsScreen(),
+        AppRoutes.appointments: (_) => const AppointmentsScreen(),
       },
     );
   }

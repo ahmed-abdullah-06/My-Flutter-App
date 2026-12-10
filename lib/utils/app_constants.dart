@@ -62,4 +62,17 @@ abstract final class AppConstants {
   /// Stable notification ID for the refill reminder of one medicine.
   static int refillNotificationId(int medicineId) =>
       refillNotificationIdBase + medicineId;
+
+  /// Start of the notification ID range reserved for appointment reminders.
+  ///
+  /// Medicine reminders use `medicineId * 100 + index`, snooze IDs start at
+  /// 1,000,000 and refill IDs at 3,000,000, so this block stays disjoint.
+  static const int appointmentNotificationIdBase = 4000000;
+
+  /// Stable notification ID for the reminder of one appointment.
+  static int appointmentNotificationId(int appointmentId) =>
+      appointmentNotificationIdBase + appointmentId;
+
+  /// Lead time used when an appointment has no reminder offset saved.
+  static const int defaultAppointmentReminderMinutes = 60;
 }

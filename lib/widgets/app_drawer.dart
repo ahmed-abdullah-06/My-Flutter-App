@@ -104,6 +104,54 @@ class AppDrawer extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: ListTile(
+                      leading: const Icon(Icons.healing_outlined),
+                      title: const Text('Symptom journal'),
+                      subtitle: const Text('Symptoms and side effects'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.pushNamed(AppRoutes.symptoms);
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: ListTile(
+                      leading: const Icon(Icons.badge_outlined),
+                      title: const Text('Doctors'),
+                      subtitle: const Text('Saved doctor contacts'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.pushNamed(AppRoutes.doctors);
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: ListTile(
+                      leading: const Icon(Icons.event_note_outlined),
+                      title: const Text('Appointments'),
+                      subtitle: const Text('Visits and local reminders'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.pushNamed(AppRoutes.appointments);
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: ListTile(
                       leading: const Icon(Icons.inventory_2_outlined),
                       title: const Text('Refill overview'),
                       subtitle: const Text('Estimated run-out dates'),

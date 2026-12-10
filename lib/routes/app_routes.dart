@@ -11,4 +11,7 @@ abstract final class AppRoutes {
   static const refillOverview = '/refill-overview';
   static const vitals = '/vitals';
   static const vitalsCharts = '/vitals-charts';
+  static const symptoms = '/symptoms';
+  static const doctors = '/doctors';
+  static const appointments = '/appointments';
 }

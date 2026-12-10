@@ -12,6 +12,12 @@ class Appointment {
     required this.createdAt,
   });
 
+  static const scheduled = 'scheduled';
+  static const completed = 'completed';
+  static const cancelled = 'cancelled';
+
+  static const statusValues = <String>[scheduled, completed, cancelled];
+
   final int? id;
   final int profileId;
   final int? doctorId;

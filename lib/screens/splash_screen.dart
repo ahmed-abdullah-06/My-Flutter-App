@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../database/database_helper.dart';
+import '../services/appointment_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/profile_session.dart';
@@ -44,6 +45,9 @@ class _SplashScreenState extends State<SplashScreen> {
       await NotificationService.instance.initialize();
       await NotificationService.instance.rescheduleAllReminders();
       await RefillService.instance.rescheduleAll();
+      // rescheduleAllReminders() cancels every app notification, so the
+      // appointment reminders are rebuilt last.
+      await AppointmentService.instance.rescheduleAll();
     }
 
     // 3. Decide whether this is the first launch and load the active profile.

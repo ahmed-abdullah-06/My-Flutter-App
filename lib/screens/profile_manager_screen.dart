@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/user_model.dart';
+import '../services/appointment_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../services/profile_session.dart';
@@ -128,6 +129,7 @@ class _ProfileManagerScreenState extends State<ProfileManagerScreen> {
         await NotificationService.instance.cancelAllReminders();
         await NotificationService.instance.rescheduleAllReminders();
         await RefillService.instance.rescheduleAll();
+        await AppointmentService.instance.rescheduleAll();
       }
       if (mounted) {
         setState(_reload);

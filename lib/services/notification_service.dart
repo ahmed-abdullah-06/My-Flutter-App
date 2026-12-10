@@ -17,6 +17,7 @@ class NotificationService {
   static final NotificationService instance = NotificationService._();
   static const _channelId = 'medicine_reminders';
   static const _refillChannelId = 'refill_reminders';
+  static const _appointmentChannelId = 'appointment_reminders';
   static const _testNotificationId = 900000;
   static const _actionSnooze10 = 'snooze_10';
   static const _actionSnooze15 = 'snooze_15';
@@ -263,6 +264,76 @@ class NotificationService {
     await _plugin.cancel(id: AppConstants.refillNotificationId(medicineId));
   }
 
+  /// Schedules a one-off reminder ahead of an appointment.
+  ///
+  /// The reminder fires [minutesBefore] before [scheduledAt]. If that moment
+  /// has already passed but the appointment is still ahead, a short fallback
+  /// delay is used so the heads-up is not silently lost. Past appointments and
+  /// cancelled/completed appointments are skipped by the caller.
+  Future<void> scheduleAppointmentReminder({
+    required int appointmentId,
+    required String title,
+    required DateTime scheduledAt,
+    required int minutesBefore,
+    required int profileId,
+    String? doctorName,
+  }) async {
+    await initialize();
+    final notificationId = AppConstants.appointmentNotificationId(
+      appointmentId,
+    );
+    await _plugin.cancel(id: notificationId);
+
+    final appointmentTime = tz.TZDateTime(
+      tz.local,
+      scheduledAt.year,
+      scheduledAt.month,
+      scheduledAt.day,
+      scheduledAt.hour,
+      scheduledAt.minute,
+    );
+    final now = tz.TZDateTime.now(tz.local);
+    if (!appointmentTime.isAfter(now)) return;
+
+    var reminderTime = appointmentTime.subtract(
+      Duration(minutes: minutesBefore < 0 ? 0 : minutesBefore),
+    );
+    if (!reminderTime.isAfter(now)) {
+      if (appointmentTime.difference(now) <= const Duration(minutes: 2)) {
+        return;
+      }
+      reminderTime = now.add(const Duration(minutes: 1));
+    }
+
+    final profileName = await _profileLabel(profileId);
+    final dateLabel =
+        '${scheduledAt.day}/${scheduledAt.month}/${scheduledAt.year}';
+    final timeLabel =
+        '${scheduledAt.hour.toString().padLeft(2, '0')}:'
+        '${scheduledAt.minute.toString().padLeft(2, '0')}';
+    final doctorLabel = (doctorName != null && doctorName.trim().isNotEmpty)
+        ? ' with ${doctorName.trim()}'
+        : '';
+
+    await _plugin.zonedSchedule(
+      id: notificationId,
+      title: 'Appointment reminder ($profileName)',
+      body: '$title$doctorLabel - $dateLabel at $timeLabel',
+      scheduledDate: reminderTime,
+      notificationDetails: _appointmentNotificationDetails(),
+      androidScheduleMode: _scheduleMode,
+      payload: 'appointment:$appointmentId',
+    );
+  }
+
+  /// Cancels the reminder owned by one appointment.
+  Future<void> cancelAppointmentReminder(int appointmentId) async {
+    await initialize();
+    await _plugin.cancel(
+      id: AppConstants.appointmentNotificationId(appointmentId),
+    );
+  }
+
   Future<void> _scheduleForMedicine(Medicine medicine) async {
     final medicineId = medicine.id;
     if (medicineId == null) return;
@@ -458,6 +529,19 @@ class NotificationService {
             'Informational heads-up before a medicine is estimated to run out.',
         importance: Importance.defaultImportance,
         priority: Priority.defaultPriority,
+      ),
+    );
+  }
+
+  NotificationDetails _appointmentNotificationDetails() {
+    return const NotificationDetails(
+      android: AndroidNotificationDetails(
+        _appointmentChannelId,
+        'Appointment reminders',
+        channelDescription:
+            'Reminders ahead of doctor appointments saved in MedTime Plus.',
+        importance: Importance.high,
+        priority: Priority.high,
       ),
     );
   }

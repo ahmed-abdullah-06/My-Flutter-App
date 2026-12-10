@@ -30,6 +30,9 @@ MedTime Plus is an **offline Android** medication reminder and tracking organise
 - Refill overview (Navigation drawer) predicting stock run-out dates, with an informational heads-up notification before the estimated run-out date.
 - Vitals log (Navigation drawer) storing blood pressure, blood sugar, heart rate, weight and temperature readings with date, time and note per active profile; readings can be edited or deleted.
 - Vitals charts (Navigation drawer) with `fl_chart` 7, 30 and 90 day trends and red highlighting for readings outside general reference bands.
+- Symptom journal (Navigation drawer) recording a symptom or side effect with a severity from 1 to 5, an optional linked medicine, date, time and note per active profile.
+- Doctors list (Navigation drawer) storing a name, specialty, phone and notes for the active profile.
+- Appointments (Navigation drawer) with doctor, date and time, reason, notes and status, plus a local reminder notification ahead of each upcoming appointment.
 - Active/Completed medicine tabs.
 - Confirmation dialogs for deactivating, late corrections and clearing local data.
 
@@ -96,6 +99,9 @@ lib/
     reminder_model.dart         Reminder
     dose_log_model.dart         DoseLog
     vitals_log_model.dart       VitalsLog reading
+    symptom_log_model.dart      SymptomLog journal entry
+    doctor_model.dart           Doctor contact
+    appointment_model.dart      Appointment and status values
   database/
     database_helper.dart        Singleton, schema v3, foreign keys
     database_tables.dart        Table name constants
@@ -110,6 +116,9 @@ lib/
     history_service.dart        Date-filtered joined dose history
     refill_service.dart         Run-out prediction and refill notification refresh
     vitals_service.dart         Profile-scoped vitals CRUD and date-range queries
+    symptom_service.dart        Profile-scoped symptom journal CRUD
+    doctor_service.dart         Profile-scoped doctor CRUD
+    appointment_service.dart    Appointment CRUD and reminder scheduling
   screens/
     splash_screen.dart          Init, profile check, routing
     profile_setup_screen.dart   First-launch profile form and permission rationale
@@ -123,6 +132,12 @@ lib/
     vitals_screen.dart          Vitals list with add, edit and delete
     vitals_log_form_screen.dart Add/Edit vitals reading with date, time and note
     vitals_charts_screen.dart   fl_chart 7/30/90 day trends and out-of-range highlights
+    symptoms_screen.dart        Symptom journal list with add, edit and delete
+    symptom_log_form_screen.dart Add/Edit symptom with severity, medicine, date and note
+    doctors_screen.dart         Doctor contact list with add, edit and delete
+    doctor_form_screen.dart     Add/Edit doctor name, specialty, phone and notes
+    appointments_screen.dart    Upcoming and past appointments with status actions
+    appointment_form_screen.dart Add/Edit appointment, status and reminder lead time
     profile_screen.dart         Active profile, permission status, clear data, About
     profile_manager_screen.dart Add, edit, delete and switch local profiles
   widgets/
@@ -144,6 +159,7 @@ test/
   app_constants_test.dart       Stable ID uniqueness
   model_test.dart               Model mapping round trips
   vitals_test.dart              Vitals model round trip and reference ranges
+  care_test.dart                Symptom, doctor and appointment model/ID tests
 android/app/src/main/res/raw/keep.xml   Keeps notification icon in release builds
 ```
 
@@ -218,7 +234,45 @@ becomes active when no setting exists.
 | note | TEXT NULL | Optional user note |
 | created_at | TEXT NOT NULL | ISO 8601 |
 
-**Relationships:** each profile owns its medicines, reminders and dose logs; one medicine has many reminders and many dose logs. Each profile also owns its vitals readings. Deactivating a medicine stops future reminders but preserves history. Deleting one profile removes that profile's medicines, records and vitals readings in one transaction and keeps at least one profile. Clearing local data deletes all tables in one transaction.
+### `symptom_logs`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY AUTOINCREMENT | Entry ID |
+| profile_id | INTEGER NOT NULL DEFAULT 1 | Owning profile (logical link) |
+| medicine_id | INTEGER NULL | Optional FK → medicines(id), ON DELETE SET NULL |
+| dose_log_id | INTEGER NULL | Optional FK → dose_logs(id), ON DELETE SET NULL |
+| symptom | TEXT NOT NULL | User entered symptom or side effect |
+| severity | INTEGER NULL | User rating, 1–5 in the UI |
+| recorded_at | TEXT NOT NULL | ISO 8601 date and time entered by the user |
+| note | TEXT NULL | Optional user note |
+| created_at | TEXT NOT NULL | ISO 8601 |
+
+### `doctors`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY AUTOINCREMENT | Doctor ID |
+| profile_id | INTEGER NOT NULL DEFAULT 1 | Owning profile (logical link) |
+| name | TEXT NOT NULL | Doctor name |
+| specialty, phone, email, clinic, address | TEXT NULL | Optional contact details |
+| note | TEXT NULL | Optional notes |
+| is_active | INTEGER NOT NULL DEFAULT 1 | Reserved for future archiving |
+| created_at | TEXT NOT NULL | ISO 8601 |
+
+### `appointments`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY AUTOINCREMENT | Appointment ID |
+| profile_id | INTEGER NOT NULL DEFAULT 1 | Owning profile (logical link) |
+| doctor_id | INTEGER NULL | Optional FK → doctors(id), ON DELETE SET NULL |
+| title | TEXT NOT NULL | Reason for the appointment |
+| scheduled_at | TEXT NOT NULL | ISO 8601 date and time |
+| location | TEXT NULL | Reserved; not used by the current UI |
+| note | TEXT NULL | Optional notes |
+| status | TEXT NOT NULL | `scheduled`, `completed` or `cancelled` |
+| reminder_minutes_before | INTEGER NULL | Lead time for the local reminder |
+| created_at | TEXT NOT NULL | ISO 8601 |
+
+**Relationships:** each profile owns its medicines, reminders and dose logs; one medicine has many reminders and many dose logs. Each profile also owns its vitals readings, symptom journal entries, doctors and appointments. Removing a doctor or medicine keeps the related entry and clears the optional link. Deactivating a medicine stops future reminders but preserves history. Deleting one profile removes that profile's medicines, records, vitals, journal entries, doctors and appointments in one transaction and keeps at least one profile. Clearing local data deletes all tables in one transaction.
 
 ---
 
@@ -233,6 +287,7 @@ becomes active when no setting exists.
 - **Reboot:** the plugin boot receiver restores schedules. This must be verified on a physical device; restoration behaviour depends on the device and plugin version.
 - `rescheduleAllReminders()` runs at startup and rebuilds every active schedule, which also repairs alarms after edits, reboots and timezone changes.
 - **Refill heads-up:** `RefillService` supplies the predicted run-out date and `NotificationService` schedules it on a separate `refill_reminders` channel. It fires at 09:00 three days before the estimate; if that lead moment has already passed but the run-out day is not over, a fallback delay of 30 minutes is used. Refill IDs are `3,000,000 + medicineId`, outside the reminder and snooze ranges. Schedules are refreshed after startup, medicine save/create, a Taken or Taken-late dose (stock deduction), deactivation and profile deletion.
+- **Appointment reminders:** `AppointmentService` schedules one reminder on the `appointment_reminders` channel for each `scheduled` appointment in the future. The lead time is chosen in the form (10 minutes, 30 minutes, 1 hour, 2 hours or 1 day; default 1 hour). If the lead moment has already passed but the appointment is still ahead, a fallback of 1 minute is used. Saving, editing, changing status or deleting an appointment cancels the old notification first. Appointment IDs are `4,000,000 + appointmentId`, outside the reminder, snooze and refill ranges. Because `rescheduleAllReminders()` cancels every app notification, `AppointmentService.rescheduleAll()` runs after it at startup and after profile deletion.
 
 ---
 
@@ -253,6 +308,9 @@ becomes active when no setting exists.
 - **Statistics scoping:** every metric query filters `dose_logs.profile_id` to the active profile, so switching profiles refreshes the whole dashboard.
 - **Vitals:** readings are saved in `vitals_logs` with the active profile id, the entered date/time and an optional note; blood pressure stores systolic in `value` and diastolic in `secondary_value`. The list, edit and delete actions are scoped to the active profile. Chart ranges are 7, 30 or 90 days including today, filtered by `recorded_at`.
 - **Vitals reference bands:** general bands (blood pressure 90–140/60–90 mmHg, blood sugar 70–140 mg/dL, heart rate 60–100 bpm, temperature 36.1–37.2 °C) only highlight readings in the UI. Weight has no built-in band because it depends on the person. Bands are not personalised targets and the app never diagnoses or recommends treatment.
+- **Symptom journal:** entries are stored in `symptom_logs` with the active profile id, a required symptom, a user-chosen severity from 1 to 5, the entered date/time and an optional note. A medicine can be linked for context; deleting that medicine clears the link without deleting the entry. The journal is a personal record and is never interpreted as a diagnosis or a side-effect verdict.
+- **Doctors:** contact records are scoped to the active profile. Deleting a doctor keeps linked appointments and clears their `doctor_id`; the appointment itself is not removed.
+- **Appointments:** entries store the doctor link, reason (`title`), date/time, optional notes and a status of `scheduled`, `completed` or `cancelled`. Only scheduled appointments in the future receive a reminder. Changing status or deleting an appointment cancels the pending reminder immediately, and startup/profile deletion rebuild the schedules so no stale alarm remains.
 
 ---
 
@@ -266,6 +324,7 @@ becomes active when no setting exists.
 - Refill prediction for fixed times, weekdays, interval schedules, as-needed history, course end and missing stock.
 - Model `toMap`/`fromMap` round trips for all four records.
 - Vitals model round trip, reference-band checks and fallback labels for unknown vital types.
+- Symptom, doctor and appointment model round trips, appointment status values and appointment notification ID ranges.
 
 ### Manual checklist (run on a physical Android device)
 - [ ] First launch shows Splash → Profile Setup → Home; the first profile survives restart.
@@ -293,6 +352,12 @@ becomes active when no setting exists.
 - [ ] Vitals opens from the drawer, saves a reading with date, time and note, and edits and deletes it.
 - [ ] Blood pressure stores systolic and diastolic; weight and temperature keep one decimal.
 - [ ] Vitals charts switch between 7, 30 and 90 days and red-flag out-of-range readings while weight shows no band.
+- [ ] Symptom journal opens from the drawer, saves a symptom with severity 1–5, date, time, note and an optional medicine, then edits and deletes it.
+- [ ] Deleting a linked medicine keeps its journal entries and clears the medicine link.
+- [ ] Doctors opens from the drawer, saves name, specialty, phone and notes, then edits and deletes a doctor.
+- [ ] Appointments opens from the drawer, saves doctor, date, time, reason, notes and status, and groups upcoming and past entries.
+- [ ] A reminder notification fires at the chosen lead time before a scheduled appointment; cancelling or deleting it prevents the alarm.
+- [ ] Switching profiles shows only that profile's journal entries, doctors and appointments.
 - [ ] Reboot restoration (if configured on the test device).
 - [ ] `flutter analyze` clean; `flutter build apk --release` installs and runs.
 
@@ -307,6 +372,8 @@ becomes active when no setting exists.
 - Reboot restoration depends on the device and plugin behaviour; verify before relying on it.
 - Adherence reflects recorded actions and cannot verify that medicine was actually taken.
 - Refill estimates depend on the stock and dose quantities the user enters and on doses recorded as Taken; real-world supply changes are not detected automatically.
+- Appointment reminders are informational only; they do not confirm attendance or check whether a visit actually happened.
+- The symptom journal stores what the user enters and never interprets a symptom, judges a cause or gives medical advice. Severity is the user's own 1–5 rating.
 - Dark mode, medicine photos and export are not implemented.
 - Release APK is debug-signed (see §3).
 
