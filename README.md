@@ -2,7 +2,7 @@
 
 **Your Health. Your Schedule. Your Reminder.**
 
-MedTime Plus is an **offline Android** medication reminder and tracking organiser built with Flutter. A user stores local profiles (caregivers can keep one per person), saves medicines with several daily reminder times, receives local notifications, records doses as Taken / Missed / Skipped, reviews history and adherence, and monitors stock. One profile is active at a time, and its medicines, doses, history and statistics are shown throughout the app.
+MedTime Plus is an **offline Android** medication reminder and tracking organiser built with Flutter. A user stores local profiles (caregivers can keep one per person), saves medicines with several daily reminder times, receives local notifications, records doses as Taken / Missed / Skipped, reviews history and adherence, monitors stock, and creates an offline PDF health report for a profile and date range. One profile is active at a time, and its medicines, doses, history and statistics are shown throughout the app.
 
 > **Safety boundary:** MedTime Plus is a personal organiser, not a medical professional, prescription service or diagnostic tool. The user enters all medicine details and schedules from instructions they already have. The app never calculates a dose, recommends a medicine, or tells the user how to respond to a missed dose. Reminders are best-effort notifications and are not guaranteed or emergency alerts.
 
@@ -34,11 +34,12 @@ MedTime Plus is an **offline Android** medication reminder and tracking organise
 - Doctors list (Navigation drawer) storing a name, specialty, phone and notes for the active profile.
 - Appointments (Navigation drawer) with doctor, date and time, reason, notes and status, plus a local reminder notification ahead of each upcoming appointment.
 - Interaction checker (Navigation drawer) with severity-rated warnings for the active profile's medicines from a built-in list of 34 commonly documented interactions, plus a warning dialog before saving a medicine that conflicts with an existing one.
+- PDF health report (Navigation drawer) for any saved profile and an inclusive date range: profile details, medicines and schedules, overall and per-medicine adherence, vitals readings and symptom journal entries, rendered on the device with an in-app preview, share sheet and Save / print dialog.
 - Active/Completed medicine tabs.
 - Confirmation dialogs for deactivating, late corrections and clearing local data.
 
 ### Optional / not included
-Dark mode, custom notification sounds, medicine photos and history export are intentionally out of scope for this release. The dark-appearance setting is shown as informational only.
+Dark mode, custom notification sounds, medicine photos and CSV/backup export are intentionally out of scope for this release. The dark-appearance setting is shown as informational only. The PDF report is a local export, not a sync or backup feature.
 
 ---
 
@@ -53,9 +54,13 @@ Dark mode, custom notification sounds, medicine photos and history export are in
 | `timezone` | Timezone-aware `TZDateTime` scheduling |
 | `flutter_timezone` | Read the device IANA timezone at startup |
 | `fl_chart` (1.3.2) | Bar, line and pie charts on the statistics screen |
+| `pdf` (3.13.1) | Build the health report PDF with `pdf` widgets |
+| `printing` (5.15.1) | In-app PDF preview, system share sheet and Save / print dialog |
 | `cupertino_icons`, `flutter_lints` | Icons and recommended lint rules |
 
-No Firebase, backend, cloud sync, internet permission or online login is used.
+The report embeds two Unicode fonts from `assets/fonts/` so names, medicine names and notes typed in Arabic, Greek or Cyrillic can be drawn: **Noto Sans** (Regular and Bold) and **Noto Sans Arabic** as the fallback. Both are SIL OFL licensed; the licence text ships in `assets/fonts/OFL.txt`. The fonts add about 1.4 MB to the app.
+
+No Firebase, backend, cloud sync, internet permission or online login is used. Sharing or printing a report only hands the finished file to the Android share or print dialog, which may include online targets chosen by the user.
 
 ---
 
@@ -124,6 +129,7 @@ lib/
     doctor_service.dart         Profile-scoped doctor CRUD
     appointment_service.dart    Appointment CRUD and reminder scheduling
     interaction_service.dart    Offline medicine interaction checks
+    report_service.dart         Profile/date-range report data, PDF layout, share/save
   screens/
     splash_screen.dart          Init, profile check, routing
     profile_setup_screen.dart   First-launch profile form and permission rationale
@@ -144,6 +150,8 @@ lib/
     appointments_screen.dart    Upcoming and past appointments with status actions
     appointment_form_screen.dart Add/Edit appointment, status and reminder lead time
     interaction_checker_screen.dart Severity-grouped warnings for active medicines
+    report_screen.dart          Profile and date-range choice for the PDF report
+    report_preview_screen.dart  Rendered PDF with Share and Save / print actions
     profile_screen.dart         Active profile, permission status, clear data, About
     profile_manager_screen.dart Add, edit, delete and switch local profiles
   widgets/
@@ -171,7 +179,9 @@ test/
   vitals_test.dart              Vitals model round trip and reference ranges
   care_test.dart                Symptom, doctor and appointment model/ID tests
   interaction_test.dart         Matcher, seed list, severity order and model tests
+  report_test.dart              Date/number formatting, file names, PDF rendering
 android/app/src/main/res/raw/keep.xml   Keeps notification icon in release builds
+assets/fonts/                   Noto Sans + Noto Sans Arabic (SIL OFL) for the PDF
 ```
 
 Architecture follows **Screen → Service → DatabaseHelper → SQLite**. Screens never contain SQL.
@@ -344,6 +354,7 @@ data is cleared.
 - **Doctors:** contact records are scoped to the active profile. Deleting a doctor keeps linked appointments and clears their `doctor_id`; the appointment itself is not removed.
 - **Appointments:** entries store the doctor link, reason (`title`), date/time, optional notes and a status of `scheduled`, `completed` or `cancelled`. Only scheduled appointments in the future receive a reminder. Changing status or deleting an appointment cancels the pending reminder immediately, and startup/profile deletion rebuild the schedules so no stale alarm remains.
 - **Interaction checker:** `InteractionService` reads only the active profile's active medicines and the active rules in `interaction_rules`. Matching is offline and name-based: each side of a rule is a pipe-separated alias list, normalised to lowercase words, and a medicine matches when a whole alias appears in its name (so `Panadol 500 mg` matches `panadol`). Warnings are grouped as **Major**, **Moderate** or **Minor**; the same two medicines never produce a duplicate for one rule. `Add medicine` runs the same check before saving and asks the user to cancel or save anyway. The list is short, is not verified against a live drug database, and never diagnoses, ranks urgency, changes a medicine or replaces a doctor or pharmacist. The same "informational only, not medical advice" disclaimer appears on the checker screen and in the save dialog.
+- **PDF health report:** `ReportService` loads one profile (active or not) and an inclusive start/end date range, then passes the range to `StatisticsService`, `VitalsService` and `SymptomService` with an end-exclusive bound (`end + 1 day`). Adherence counts only Taken, Missed and Skipped doses; pending future doses are excluded. Vitals and symptoms are limited to the chosen period. The medicine section is a **current** snapshot for that profile, including completed medicines and their enabled reminder times, not a reconstruction of the schedule on each past day. The PDF is laid out with `pdf` widgets (A4, page header/footer, generated-at time, page numbers) and rendered entirely on the device with the bundled Noto fonts; nothing is uploaded. The preview uses `PdfPreview`; **Share** calls `Printing.sharePdf` and **Save / print** calls `Printing.layoutPdf`, which lets Android store the file with "Save as PDF". The app does not keep its own copy. The report summarises the user's records and is informational only: it is not a diagnosis, prescription, official medical record or proof that a dose was taken.
 
 ---
 
@@ -359,6 +370,7 @@ data is cleared.
 - Vitals model round trip, reference-band checks and fallback labels for unknown vital types.
 - Symptom, doctor and appointment model round trips, appointment status values and appointment notification ID ranges.
 - Interaction matching: normalisation, brand aliases, whole-word matching, inactive rules, self-conflicts, severity ordering, the add-medicine candidate filter, seed-list size/shape/uniqueness and the rule model round trip. Pure unit tests; no database or platform channels needed.
+- Report helpers and PDF output: date/time and decimal formatting, inclusive day counts, safe file names (including non-Latin names), a full report with medicines, adherence and tables, an empty report, a long multi-page report, and a report containing Arabic names, medicine names and notes. PDF assertions check the `%PDF-` signature and size; no platform channels are used.
 
 ### Manual checklist (run on a physical Android device)
 - [ ] First launch shows Splash → Profile Setup → Home; the first profile survives restart.
@@ -396,6 +408,12 @@ data is cleared.
 - [ ] Adding a medicine that conflicts with an existing active one shows the warning dialog; Cancel does not save and Save anyway does.
 - [ ] The checker screen and the save dialog both show the "informational only, not medical advice" disclaimer.
 - [ ] Renaming an existing medicine to a conflicting name warns; editing its stock does not re-prompt.
+- [ ] Health report opens from the drawer, lists every saved profile (including a non-active one), and accepts the presets and a custom date range.
+- [ ] Preview renders profile details, medicines and schedules, overall and per-medicine adherence, vitals, symptoms and the informational disclaimer.
+- [ ] Empty sections show a note instead of an empty table; a single-day range shows "1 day".
+- [ ] Share opens the Android share sheet with a `.pdf` file, and Save / print → "Save as PDF" stores a readable file.
+- [ ] Changing the profile or period changes the report, and vitals/symptoms outside the period are excluded.
+- [ ] A profile or medicine with Arabic text renders correctly in the preview and the saved PDF.
 - [ ] Reboot restoration (if configured on the test device).
 - [ ] `flutter analyze` clean; `flutter build apk --release` installs and runs.
 
@@ -413,13 +431,15 @@ data is cleared.
 - Appointment reminders are informational only; they do not confirm attendance or check whether a visit actually happened.
 - The symptom journal stores what the user enters and never interprets a symptom, judges a cause or gives medical advice. Severity is the user's own 1–5 rating.
 - The interaction checker covers 34 commonly documented pairs in a built-in list. It is not exhaustive, matches medicine names and a limited set of brand aliases, and does not check food, alcohol, doses, allergies, conditions or inactive medicines. Absence of a warning does not mean a combination is safe.
-- Dark mode, medicine photos and export are not implemented.
+- The PDF report reflects records as entered at the moment it is created. It cannot verify that a dose was taken, does not interpret symptoms or readings, and is not a diagnosis, prescription or official medical record. Its medicine section is the current profile snapshot, so past schedule changes are not reconstructed. Sharing or printing sends the file to whatever app or printer the user picks, and the app keeps no copy.
+- The report embeds Noto Sans and Noto Sans Arabic (about 1.4 MB) so non-Latin names render; the Arabic text is reordered for right-to-left display, and very complex scripts or emoji outside those fonts appear as placeholders.
+- Dark mode, medicine photos and CSV/backup export are not implemented.
 - Release APK is debug-signed (see §3).
 
 ---
 
 ## 10. Submission notes
 
-The following artefacts accompany the source and release APK: SQLite schema explanation (§5), ER diagram, use-case diagram, application flowchart, UI screenshots, project report, presentation slides, completed testing checklist (§8) and a short demo covering medicine entry → reminder → dose action → history → statistics.
+The following artefacts accompany the source and release APK: SQLite schema explanation (§5), ER diagram, use-case diagram, application flowchart, UI screenshots, project report, presentation slides, completed testing checklist (§8) and a short demo covering medicine entry → reminder → dose action → history → statistics → PDF health report.
 
 Suggested report chapters: Introduction, Problem Statement, Objectives, Scope, Requirements, Hardware/Software, Architecture, Use Case Diagram, Flowchart, Database Design & ER Diagram, UI Screens, Implementation, Testing & Results, Limitations, Conclusion & Future Enhancements.
