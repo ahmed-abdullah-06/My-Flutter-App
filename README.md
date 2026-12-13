@@ -33,6 +33,7 @@ MedTime Plus is an **offline Android** medication reminder and tracking organise
 - Symptom journal (Navigation drawer) recording a symptom or side effect with a severity from 1 to 5, an optional linked medicine, date, time and note per active profile.
 - Doctors list (Navigation drawer) storing a name, specialty, phone and notes for the active profile.
 - Appointments (Navigation drawer) with doctor, date and time, reason, notes and status, plus a local reminder notification ahead of each upcoming appointment.
+- Interaction checker (Navigation drawer) with severity-rated warnings for the active profile's medicines from a built-in list of 34 commonly documented interactions, plus a warning dialog before saving a medicine that conflicts with an existing one.
 - Active/Completed medicine tabs.
 - Confirmation dialogs for deactivating, late corrections and clearing local data.
 
@@ -102,9 +103,12 @@ lib/
     symptom_log_model.dart      SymptomLog journal entry
     doctor_model.dart           Doctor contact
     appointment_model.dart      Appointment and status values
+    interaction_rule_model.dart Interaction rule and severity levels
+    interaction_warning_model.dart One matched warning for the checker
   database/
-    database_helper.dart        Singleton, schema v3, foreign keys
+    database_helper.dart        Singleton, schema v4, foreign keys, seed data
     database_tables.dart        Table name constants
+    interaction_seed_data.dart  Built-in interaction reference list (34 pairs)
   services/
     profile_service.dart        Local profiles, active profile id, clear data
     profile_session.dart        Active profile holder and change notifications
@@ -119,6 +123,7 @@ lib/
     symptom_service.dart        Profile-scoped symptom journal CRUD
     doctor_service.dart         Profile-scoped doctor CRUD
     appointment_service.dart    Appointment CRUD and reminder scheduling
+    interaction_service.dart    Offline medicine interaction checks
   screens/
     splash_screen.dart          Init, profile check, routing
     profile_setup_screen.dart   First-launch profile form and permission rationale
@@ -138,6 +143,7 @@ lib/
     doctor_form_screen.dart     Add/Edit doctor name, specialty, phone and notes
     appointments_screen.dart    Upcoming and past appointments with status actions
     appointment_form_screen.dart Add/Edit appointment, status and reminder lead time
+    interaction_checker_screen.dart Severity-grouped warnings for active medicines
     profile_screen.dart         Active profile, permission status, clear data, About
     profile_manager_screen.dart Add, edit, delete and switch local profiles
   widgets/
@@ -146,6 +152,8 @@ lib/
     profile_switcher.dart       Home app bar chip and profile bottom sheet
     profile_form_dialog.dart    Shared add/edit profile form
     vital_style.dart            Vitals icons and accent colours
+    interaction_warning_tile.dart Severity-coloured warning card
+    interaction_warning_dialog.dart Save-anyway warning shown from Add medicine
   routes/
     app_routes.dart             Named route constants
   utils/
@@ -153,6 +161,8 @@ lib/
     app_theme.dart              Material 3 theme
     app_constants.dart          Stable notification IDs, grace window, limits
     vital_reference.dart        General vitals reference bands and formatting
+    interaction_matcher.dart    Name/alias matching, warning severity sorting
+    interaction_severity.dart   Severity labels, colours and disclaimer text
 test/
   widget_test.dart              Navigation shell smoke test
   statistics_test.dart          Adherence, per-day and streak calculations
@@ -160,6 +170,7 @@ test/
   model_test.dart               Model mapping round trips
   vitals_test.dart              Vitals model round trip and reference ranges
   care_test.dart                Symptom, doctor and appointment model/ID tests
+  interaction_test.dart         Matcher, seed list, severity order and model tests
 android/app/src/main/res/raw/keep.xml   Keeps notification icon in release builds
 ```
 
@@ -169,7 +180,7 @@ Architecture follows **Screen → Service → DatabaseHelper → SQLite**. Scree
 
 ## 5. Database design
 
-Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_keys = ON`. Schema version 3.
+Database file: `medtime_plus.db`. Foreign keys are enabled with `PRAGMA foreign_keys = ON`. Schema version 4.
 
 ### `user_profile`
 | Column | Type | Notes |
@@ -272,7 +283,28 @@ becomes active when no setting exists.
 | reminder_minutes_before | INTEGER NULL | Lead time for the local reminder |
 | created_at | TEXT NOT NULL | ISO 8601 |
 
-**Relationships:** each profile owns its medicines, reminders and dose logs; one medicine has many reminders and many dose logs. Each profile also owns its vitals readings, symptom journal entries, doctors and appointments. Removing a doctor or medicine keeps the related entry and clears the optional link. Deactivating a medicine stops future reminders but preserves history. Deleting one profile removes that profile's medicines, records, vitals, journal entries, doctors and appointments in one transaction and keeps at least one profile. Clearing local data deletes all tables in one transaction.
+### `interaction_rules`
+| Column | Type | Notes |
+|---|---|---|
+| id | INTEGER PRIMARY KEY AUTOINCREMENT | Rule ID |
+| medicine_id | INTEGER NULL | Optional FK → medicines(id), ON DELETE CASCADE (user-created rules) |
+| medicine_name | TEXT NULL | Pipe-separated name/alias list, e.g. `paracetamol|panadol` |
+| interacting_medicine_id | INTEGER NULL | Optional FK → medicines(id), ON DELETE SET NULL |
+| interacting_medicine_name | TEXT NULL | Pipe-separated name/alias list |
+| interacting_substance | TEXT NULL | Reserved for free-text substances such as alcohol |
+| severity | TEXT NOT NULL DEFAULT 'moderate' | `minor`, `moderate` or `major` |
+| description | TEXT NOT NULL | Neutral description of the documented interaction |
+| source | TEXT NULL | `Built-in reference list` for seeded rows |
+| is_active | INTEGER NOT NULL DEFAULT 1 | Inactive rules are ignored |
+| is_seeded | INTEGER NOT NULL DEFAULT 0 | 1 for the built-in list |
+| created_at | TEXT NOT NULL | ISO 8601 |
+
+A partial unique index on `(medicine_name, interacting_medicine_name)` where
+`is_seeded = 1` keeps repeated seeding safe. The 34 built-in entries are
+inserted on first run (fresh install or v4 upgrade) and are kept when local
+data is cleared.
+
+**Relationships:** each profile owns its medicines, reminders and dose logs; one medicine has many reminders and many dose logs. Each profile also owns its vitals readings, symptom journal entries, doctors and appointments. Removing a doctor or medicine keeps the related entry and clears the optional link. Deactivating a medicine stops future reminders but preserves history. Deleting one profile removes that profile's medicines, records, vitals, journal entries, doctors, appointments and any user-created interaction rules in one transaction and keeps at least one profile. The built-in interaction reference list is shared, not profile-scoped. Clearing local data deletes user records and keeps the built-in interaction list in one transaction.
 
 ---
 
@@ -311,6 +343,7 @@ becomes active when no setting exists.
 - **Symptom journal:** entries are stored in `symptom_logs` with the active profile id, a required symptom, a user-chosen severity from 1 to 5, the entered date/time and an optional note. A medicine can be linked for context; deleting that medicine clears the link without deleting the entry. The journal is a personal record and is never interpreted as a diagnosis or a side-effect verdict.
 - **Doctors:** contact records are scoped to the active profile. Deleting a doctor keeps linked appointments and clears their `doctor_id`; the appointment itself is not removed.
 - **Appointments:** entries store the doctor link, reason (`title`), date/time, optional notes and a status of `scheduled`, `completed` or `cancelled`. Only scheduled appointments in the future receive a reminder. Changing status or deleting an appointment cancels the pending reminder immediately, and startup/profile deletion rebuild the schedules so no stale alarm remains.
+- **Interaction checker:** `InteractionService` reads only the active profile's active medicines and the active rules in `interaction_rules`. Matching is offline and name-based: each side of a rule is a pipe-separated alias list, normalised to lowercase words, and a medicine matches when a whole alias appears in its name (so `Panadol 500 mg` matches `panadol`). Warnings are grouped as **Major**, **Moderate** or **Minor**; the same two medicines never produce a duplicate for one rule. `Add medicine` runs the same check before saving and asks the user to cancel or save anyway. The list is short, is not verified against a live drug database, and never diagnoses, ranks urgency, changes a medicine or replaces a doctor or pharmacist. The same "informational only, not medical advice" disclaimer appears on the checker screen and in the save dialog.
 
 ---
 
@@ -325,6 +358,7 @@ becomes active when no setting exists.
 - Model `toMap`/`fromMap` round trips for all four records.
 - Vitals model round trip, reference-band checks and fallback labels for unknown vital types.
 - Symptom, doctor and appointment model round trips, appointment status values and appointment notification ID ranges.
+- Interaction matching: normalisation, brand aliases, whole-word matching, inactive rules, self-conflicts, severity ordering, the add-medicine candidate filter, seed-list size/shape/uniqueness and the rule model round trip. Pure unit tests; no database or platform channels needed.
 
 ### Manual checklist (run on a physical Android device)
 - [ ] First launch shows Splash → Profile Setup → Home; the first profile survives restart.
@@ -358,6 +392,10 @@ becomes active when no setting exists.
 - [ ] Appointments opens from the drawer, saves doctor, date, time, reason, notes and status, and groups upcoming and past entries.
 - [ ] A reminder notification fires at the chosen lead time before a scheduled appointment; cancelling or deleting it prevents the alarm.
 - [ ] Switching profiles shows only that profile's journal entries, doctors and appointments.
+- [ ] Interaction checker opens from the drawer and lists severity-grouped warnings for the active profile's active medicines only.
+- [ ] Adding a medicine that conflicts with an existing active one shows the warning dialog; Cancel does not save and Save anyway does.
+- [ ] The checker screen and the save dialog both show the "informational only, not medical advice" disclaimer.
+- [ ] Renaming an existing medicine to a conflicting name warns; editing its stock does not re-prompt.
 - [ ] Reboot restoration (if configured on the test device).
 - [ ] `flutter analyze` clean; `flutter build apk --release` installs and runs.
 
@@ -374,6 +412,7 @@ becomes active when no setting exists.
 - Refill estimates depend on the stock and dose quantities the user enters and on doses recorded as Taken; real-world supply changes are not detected automatically.
 - Appointment reminders are informational only; they do not confirm attendance or check whether a visit actually happened.
 - The symptom journal stores what the user enters and never interprets a symptom, judges a cause or gives medical advice. Severity is the user's own 1–5 rating.
+- The interaction checker covers 34 commonly documented pairs in a built-in list. It is not exhaustive, matches medicine names and a limited set of brand aliases, and does not check food, alcohol, doses, allergies, conditions or inactive medicines. Absence of a warning does not mean a combination is safe.
 - Dark mode, medicine photos and export are not implemented.
 - Release APK is debug-signed (see §3).
 

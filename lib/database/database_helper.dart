@@ -2,13 +2,14 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'database_tables.dart';
+import 'interaction_seed_data.dart';
 
 class DatabaseHelper {
   DatabaseHelper._();
 
   static final DatabaseHelper instance = DatabaseHelper._();
   static const _databaseName = 'medtime_plus.db';
-  static const _databaseVersion = 3;
+  static const _databaseVersion = 4;
   Database? _database;
 
   Future<Database> get database async {
@@ -26,10 +27,12 @@ class DatabaseHelper {
         await _createBaseTables(db);
         await _createV2Tables(db);
         await _createV3Indexes(db);
+        await _seedInteractionCatalog(db);
       },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) await _upgradeToV2(db);
         if (oldVersion < 3) await _upgradeToV3(db);
+        if (oldVersion < 4) await _upgradeToV4(db);
       },
     );
   }
@@ -164,6 +167,118 @@ class DatabaseHelper {
     );
   }
 
+  /// Rebuilds `interaction_rules` so it can hold the built-in, name-based
+  /// reference list and then fills that list.
+  ///
+  /// v3 stored only per-medicine rows linked by `medicine_id`, which cannot
+  /// describe a generic pair such as warfarin + aspirin. Existing rows are
+  /// copied across with the linked medicine names filled in; in practice the
+  /// table was never written to before v4, so the copy is a safety net.
+  Future<void> _upgradeToV4(Database db) async {
+    final columns = (await db.rawQuery(
+      'PRAGMA table_info(${DatabaseTables.interactionRules})',
+    )).map((row) => row['name'] as String).toSet();
+
+    if (!columns.contains('medicine_name') || !columns.contains('is_seeded')) {
+      await db.execute(
+        'ALTER TABLE ${DatabaseTables.interactionRules} '
+        'RENAME TO interaction_rules_old',
+      );
+      await _createInteractionRulesTable(db);
+      await db.execute('''
+        INSERT OR IGNORE INTO ${DatabaseTables.interactionRules} (
+          id, medicine_id, medicine_name, interacting_medicine_id,
+          interacting_medicine_name, interacting_substance, severity,
+          description, source, is_active, is_seeded, created_at
+        )
+        SELECT old.id, old.medicine_id, med.medicine_name,
+               old.interacting_medicine_id, other.medicine_name,
+               old.interacting_substance, old.severity, old.description,
+               old.source, old.is_active, 0, old.created_at
+        FROM interaction_rules_old old
+        LEFT JOIN ${DatabaseTables.medicines} med ON med.id = old.medicine_id
+        LEFT JOIN ${DatabaseTables.medicines} other
+          ON other.id = old.interacting_medicine_id
+      ''');
+      await db.execute('DROP TABLE interaction_rules_old');
+    }
+
+    // A retry after an interrupted upgrade may leave the renamed table behind.
+    await db.execute('DROP TABLE IF EXISTS interaction_rules_old');
+    await _seedInteractionCatalog(db);
+  }
+
+  /// Inserts the built-in reference list when it is missing.
+  ///
+  /// Called from `onCreate`, from the v4 upgrade and by
+  /// [ensureInteractionCatalogSeeded] so a database cleared or partially
+  /// seeded by an earlier run still gets the full list. The partial unique
+  /// index makes the insert safe to repeat.
+  Future<void> _seedInteractionCatalog(DatabaseExecutor db) async {
+    final existing = Sqflite.firstIntValue(
+      await db.rawQuery(
+        'SELECT COUNT(*) FROM ${DatabaseTables.interactionRules} '
+        'WHERE is_seeded = 1',
+      ),
+    );
+    if ((existing ?? 0) > 0) return;
+
+    final now = DateTime.now().toIso8601String();
+    final batch = db.batch();
+    for (final interaction in interactionSeedData) {
+      batch.insert(
+        DatabaseTables.interactionRules,
+        {
+          'medicine_name': interaction.medicine,
+          'interacting_medicine_name': interaction.interactingMedicine,
+          'severity': interaction.severity,
+          'description': interaction.description,
+          'source': 'Built-in reference list',
+          'is_active': 1,
+          'is_seeded': 1,
+          'created_at': now,
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Public, idempotent hook used by the interaction service when a database
+  /// predates the built-in list or was only partially seeded.
+  Future<void> ensureInteractionCatalogSeeded() async {
+    final db = await database;
+    await _seedInteractionCatalog(db);
+  }
+
+  Future<void> _createInteractionRulesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ${DatabaseTables.interactionRules} (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        medicine_id INTEGER,
+        medicine_name TEXT,
+        interacting_medicine_id INTEGER,
+        interacting_medicine_name TEXT,
+        interacting_substance TEXT,
+        severity TEXT NOT NULL DEFAULT 'moderate',
+        description TEXT NOT NULL,
+        source TEXT,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        is_seeded INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (medicine_id) REFERENCES ${DatabaseTables.medicines}(id)
+          ON DELETE CASCADE,
+        FOREIGN KEY (interacting_medicine_id) REFERENCES ${DatabaseTables.medicines}(id)
+          ON DELETE SET NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_interaction_rules_seed_pair '
+      'ON ${DatabaseTables.interactionRules}'
+      '(medicine_name, interacting_medicine_name) WHERE is_seeded = 1',
+    );
+  }
+
   /// New tables are created by both onCreate and onUpgrade, so the modern
   /// schema is identical whether the database was upgraded or created fresh.
   Future<void> _createV2Tables(Database db) async {
@@ -231,23 +346,7 @@ class DatabaseHelper {
           ON DELETE SET NULL
       )
     ''');
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS ${DatabaseTables.interactionRules} (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        medicine_id INTEGER NOT NULL,
-        interacting_medicine_id INTEGER,
-        interacting_substance TEXT,
-        severity TEXT NOT NULL DEFAULT 'moderate',
-        description TEXT NOT NULL,
-        source TEXT,
-        is_active INTEGER NOT NULL DEFAULT 1,
-        created_at TEXT NOT NULL,
-        FOREIGN KEY (medicine_id) REFERENCES ${DatabaseTables.medicines}(id)
-          ON DELETE CASCADE,
-        FOREIGN KEY (interacting_medicine_id) REFERENCES ${DatabaseTables.medicines}(id)
-          ON DELETE CASCADE
-      )
-    ''');
+    await _createInteractionRulesTable(db);
     await db.execute('''
       CREATE TABLE IF NOT EXISTS ${DatabaseTables.appSettings} (
         "key" TEXT PRIMARY KEY,

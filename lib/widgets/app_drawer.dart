@@ -152,6 +152,22 @@ class AppDrawer extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     child: ListTile(
+                      leading: const Icon(Icons.warning_amber_rounded),
+                      title: const Text('Interaction checker'),
+                      subtitle: const Text('Warnings for active medicines'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.pushNamed(AppRoutes.interactionChecker);
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: ListTile(
                       leading: const Icon(Icons.inventory_2_outlined),
                       title: const Text('Refill overview'),
                       subtitle: const Text('Estimated run-out dates'),

@@ -185,7 +185,12 @@ class ProfileService {
       await transaction.delete(DatabaseTables.symptomLogs);
       await transaction.delete(DatabaseTables.reminders);
       await transaction.delete(DatabaseTables.appointments);
-      await transaction.delete(DatabaseTables.interactionRules);
+      // The built-in interaction reference list is kept so the checker keeps
+      // working; only user-created rules are removed.
+      await transaction.delete(
+        DatabaseTables.interactionRules,
+        where: 'is_seeded = 0',
+      );
       await transaction.delete(DatabaseTables.vitalsLogs);
       await transaction.delete(DatabaseTables.doctors);
       await transaction.delete(DatabaseTables.medicines);

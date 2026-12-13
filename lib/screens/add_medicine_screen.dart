@@ -2,6 +2,7 @@
 
 import '../models/medicine_model.dart';
 import '../models/reminder_model.dart';
+import '../services/interaction_service.dart';
 import '../services/medicine_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_session.dart';
@@ -9,6 +10,7 @@ import '../services/refill_service.dart';
 import '../services/reminder_service.dart';
 import '../utils/app_constants.dart';
 import '../widgets/app_header.dart';
+import '../widgets/interaction_warning_dialog.dart';
 
 class AddMedicineScreen extends StatefulWidget {
   const AddMedicineScreen({super.key, this.medicine});
@@ -253,6 +255,37 @@ class _AddMedicineScreenState extends State<AddMedicineScreen> {
       isAsNeeded: _isAsNeeded,
       createdAt: widget.medicine?.createdAt ?? DateTime.now(),
     );
+
+    // Warn before saving when the entered name conflicts with another active
+    // medicine. The checker never blocks the save on its own; the user decides.
+    // Renaming an existing medicine triggers the check, editing other fields
+    // does not.
+    final nameChanged =
+        !_isEditing || (widget.medicine!.name.trim() != medicine.name);
+    if (medicine.isActive && nameChanged) {
+      try {
+        final warnings = await InteractionService.instance.checkCandidate(
+          medicine.name,
+          profileId: medicine.profileId,
+          excludeMedicineId: medicine.id,
+        );
+        if (!mounted) return;
+        if (warnings.isNotEmpty) {
+          final proceed = await showInteractionWarningDialog(
+            context,
+            warnings: warnings,
+          );
+          if (!mounted) return;
+          if (!proceed) {
+            setState(() => _saving = false);
+            return;
+          }
+        }
+      } catch (_) {
+        // A checker failure must never stop a medicine from being saved.
+      }
+    }
+
     final reminders = _isAsNeeded
         ? <Reminder>[]
         : _reminders

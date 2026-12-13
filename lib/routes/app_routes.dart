@@ -14,4 +14,5 @@ abstract final class AppRoutes {
   static const symptoms = '/symptoms';
   static const doctors = '/doctors';
   static const appointments = '/appointments';
+  static const interactionChecker = '/interaction-checker';
 }
