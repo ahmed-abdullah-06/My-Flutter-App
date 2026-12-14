@@ -182,7 +182,7 @@ class DoseService {
         throw StateError('Not enough stock to record this dose.');
       }
 
-      await transaction.update(
+      final changed = await transaction.update(
         DatabaseTables.doseLogs,
         {
           'status': 'taken',
@@ -192,6 +192,9 @@ class DoseService {
         where: 'id = ? AND status = ?',
         whereArgs: [doseId, expectedStatus],
       );
+      if (changed == 0) {
+        throw StateError('This dose has already been recorded.');
+      }
       if (medicine.stockQuantity != null && quantity != null) {
         await transaction.update(
           DatabaseTables.medicines,
