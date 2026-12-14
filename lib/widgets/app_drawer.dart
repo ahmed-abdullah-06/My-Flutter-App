@@ -8,11 +8,36 @@ class AppDrawer extends StatelessWidget {
   final ValueChanged<int> onNavigate;
 
   static const destinations = [
-    (icon: Icons.home_outlined, activeIcon: Icons.home, label: 'Home', index: 0),
-    (icon: Icons.medication_outlined, activeIcon: Icons.medication, label: 'Medicines', index: 1),
-    (icon: Icons.history_outlined, activeIcon: Icons.history, label: 'History', index: 2),
-    (icon: Icons.show_chart, activeIcon: Icons.show_chart, label: 'Statistics', index: 3),
-    (icon: Icons.person_outline, activeIcon: Icons.person, label: 'Profile', index: 4),
+    (
+      icon: Icons.home_outlined,
+      activeIcon: Icons.home,
+      label: 'Home',
+      index: 0,
+    ),
+    (
+      icon: Icons.medication_outlined,
+      activeIcon: Icons.medication,
+      label: 'Medicines',
+      index: 1,
+    ),
+    (
+      icon: Icons.history_outlined,
+      activeIcon: Icons.history,
+      label: 'History',
+      index: 2,
+    ),
+    (
+      icon: Icons.show_chart,
+      activeIcon: Icons.show_chart,
+      label: 'Statistics',
+      index: 3,
+    ),
+    (
+      icon: Icons.person_outline,
+      activeIcon: Icons.person,
+      label: 'Profile',
+      index: 4,
+    ),
   ];
 
   @override
@@ -36,13 +61,20 @@ class AppDrawer extends StatelessWidget {
                       color: const Color(0xFF2459A9),
                       borderRadius: BorderRadius.circular(10),
                     ),
-                    child: const Icon(Icons.favorite_outline, color: Colors.white, size: 20),
+                    child: const Icon(
+                      Icons.favorite_outline,
+                      color: Colors.white,
+                      size: 20,
+                    ),
                   ),
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
                       'MedTime Plus',
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -56,18 +88,22 @@ class AppDrawer extends StatelessWidget {
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: [
-                  ...destinations.map((destination) => Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: ListTile(
-                          leading: Icon(destination.icon),
-                          title: Text(destination.label),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          onTap: () {
-                            Navigator.pop(context);
-                            onNavigate(destination.index);
-                          },
+                  ...destinations.map(
+                    (destination) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: ListTile(
+                        leading: Icon(destination.icon),
+                        title: Text(destination.label),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                      )),
+                        onTap: () {
+                          Navigator.pop(context);
+                          onNavigate(destination.index);
+                        },
+                      ),
+                    ),
+                  ),
                   const Divider(height: 18),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -178,6 +214,24 @@ class AppDrawer extends StatelessWidget {
                         final navigator = Navigator.of(context);
                         navigator.pop();
                         navigator.pushNamed(AppRoutes.report);
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: ListTile(
+                      leading: const Icon(Icons.medical_information_outlined),
+                      title: const Text('Emergency medical ID'),
+                      subtitle: const Text(
+                        'Name, medicines and emergency contact',
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      onTap: () {
+                        final navigator = Navigator.of(context);
+                        navigator.pop();
+                        navigator.pushNamed(AppRoutes.emergencyCard);
                       },
                     ),
                   ),

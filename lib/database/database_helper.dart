@@ -8,7 +8,7 @@ class DatabaseHelper {
   DatabaseHelper._();
 
   static final DatabaseHelper instance = DatabaseHelper._();
-  static const _databaseName = 'medtime_plus.db';
+  static const databaseName = 'medtime_plus.db';
   static const _databaseVersion = 4;
   Database? _database;
 
@@ -17,8 +17,17 @@ class DatabaseHelper {
     return _database!;
   }
 
+  /// Closes the open database so the file can be replaced (e.g. restore).
+  Future<void> close() async {
+    final db = _database;
+    _database = null;
+    if (db != null && db.isOpen) {
+      await db.close();
+    }
+  }
+
   Future<Database> _openDatabase() async {
-    final path = join(await getDatabasesPath(), _databaseName);
+    final path = join(await getDatabasesPath(), databaseName);
     return openDatabase(
       path,
       version: _databaseVersion,
@@ -107,15 +116,50 @@ class DatabaseHelper {
   /// SQLite has no `ADD COLUMN IF NOT EXISTS`; the column check makes a
   /// retry safe if an earlier upgrade was interrupted halfway through.
   Future<void> _upgradeToV2(Database db) async {
-    await _addColumnIfMissing(db, DatabaseTables.userProfile, 'relation', 'TEXT');
-    await _addColumnIfMissing(db, DatabaseTables.userProfile, 'emergency_contact', 'TEXT');
-    await _addColumnIfMissing(db, DatabaseTables.userProfile, 'blood_group', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      DatabaseTables.userProfile,
+      'relation',
+      'TEXT',
+    );
+    await _addColumnIfMissing(
+      db,
+      DatabaseTables.userProfile,
+      'emergency_contact',
+      'TEXT',
+    );
+    await _addColumnIfMissing(
+      db,
+      DatabaseTables.userProfile,
+      'blood_group',
+      'TEXT',
+    );
 
-    await _addColumnIfMissing(db, DatabaseTables.medicines, 'profile_id', 'INTEGER NOT NULL DEFAULT 1');
-    await _addColumnIfMissing(db, DatabaseTables.medicines, 'schedule_type', 'TEXT NOT NULL DEFAULT \'fixed\'');
-    await _addColumnIfMissing(db, DatabaseTables.medicines, 'interval_hours', 'INTEGER');
+    await _addColumnIfMissing(
+      db,
+      DatabaseTables.medicines,
+      'profile_id',
+      'INTEGER NOT NULL DEFAULT 1',
+    );
+    await _addColumnIfMissing(
+      db,
+      DatabaseTables.medicines,
+      'schedule_type',
+      'TEXT NOT NULL DEFAULT \'fixed\'',
+    );
+    await _addColumnIfMissing(
+      db,
+      DatabaseTables.medicines,
+      'interval_hours',
+      'INTEGER',
+    );
     await _addColumnIfMissing(db, DatabaseTables.medicines, 'weekdays', 'TEXT');
-    await _addColumnIfMissing(db, DatabaseTables.medicines, 'is_as_needed', 'INTEGER NOT NULL DEFAULT 0');
+    await _addColumnIfMissing(
+      db,
+      DatabaseTables.medicines,
+      'is_as_needed',
+      'INTEGER NOT NULL DEFAULT 0',
+    );
 
     await _createV2Tables(db);
   }
@@ -226,20 +270,16 @@ class DatabaseHelper {
     final now = DateTime.now().toIso8601String();
     final batch = db.batch();
     for (final interaction in interactionSeedData) {
-      batch.insert(
-        DatabaseTables.interactionRules,
-        {
-          'medicine_name': interaction.medicine,
-          'interacting_medicine_name': interaction.interactingMedicine,
-          'severity': interaction.severity,
-          'description': interaction.description,
-          'source': 'Built-in reference list',
-          'is_active': 1,
-          'is_seeded': 1,
-          'created_at': now,
-        },
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+      batch.insert(DatabaseTables.interactionRules, {
+        'medicine_name': interaction.medicine,
+        'interacting_medicine_name': interaction.interactingMedicine,
+        'severity': interaction.severity,
+        'description': interaction.description,
+        'source': 'Built-in reference list',
+        'is_active': 1,
+        'is_seeded': 1,
+        'created_at': now,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
     await batch.commit(noResult: true);
   }

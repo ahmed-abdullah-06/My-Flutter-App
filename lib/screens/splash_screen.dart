@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../database/database_helper.dart';
+import '../services/app_lock_service.dart';
 import '../services/appointment_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
@@ -9,6 +10,7 @@ import '../services/profile_session.dart';
 import '../services/refill_service.dart';
 import '../utils/app_colors.dart';
 import '../main.dart';
+import 'lock_screen.dart';
 import 'profile_setup_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -19,9 +21,17 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _StartupResult {
-  const _StartupResult({required this.needsProfileSetup});
+  const _StartupResult({
+    required this.needsProfileSetup,
+    required this.locked,
+    required this.canUseBiometrics,
+    required this.biometricEnabled,
+  });
 
   final bool needsProfileSetup;
+  final bool locked;
+  final bool canUseBiometrics;
+  final bool biometricEnabled;
 }
 
 class _SplashScreenState extends State<SplashScreen> {
@@ -54,9 +64,23 @@ class _SplashScreenState extends State<SplashScreen> {
     final hasProfiles = await ProfileService.instance.hasProfiles();
     if (hasProfiles) await ProfileSession.instance.load();
 
+    final lockService = AppLockService.instance;
+    final locked = await lockService.isPinSet();
+    final canUseBiometrics = locked
+        ? await lockService.canUseBiometrics()
+        : false;
+    final biometricEnabled = locked
+        ? await lockService.isBiometricEnabled()
+        : false;
+
     // Keep the branded splash visible briefly so it does not just flash.
     await Future<void>.delayed(const Duration(milliseconds: 700));
-    return _StartupResult(needsProfileSetup: !hasProfiles);
+    return _StartupResult(
+      needsProfileSetup: !hasProfiles,
+      locked: locked,
+      canUseBiometrics: canUseBiometrics,
+      biometricEnabled: biometricEnabled,
+    );
   }
 
   @override
@@ -76,13 +100,25 @@ class _SplashScreenState extends State<SplashScreen> {
           // for navigation is not safe.
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
-            final needsSetup = snapshot.data?.needsProfileSetup ?? true;
+            final result = snapshot.data;
+            final needsSetup = result?.needsProfileSetup ?? true;
+            final destination = needsSetup
+                ? const ProfileSetupScreen()
+                : (result?.locked ?? false)
+                ? LockScreen(
+                    canUseBiometrics: result?.canUseBiometrics ?? false,
+                    biometricEnabled: result?.biometricEnabled ?? false,
+                    onUnlocked: () {
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const AppShell(),
+                        ),
+                      );
+                    },
+                  )
+                : const AppShell();
             Navigator.of(context).pushReplacement(
-              MaterialPageRoute<void>(
-                builder: (_) => needsSetup
-                    ? const ProfileSetupScreen()
-                    : const AppShell(),
-              ),
+              MaterialPageRoute<void>(builder: (_) => destination),
             );
           });
           return const _SplashContent(showProgress: false);
@@ -119,16 +155,19 @@ class _SplashContent extends StatelessWidget {
                   ),
                 ],
               ),
-              child: const Icon(Icons.favorite_outline,
-                  color: Colors.white, size: 46),
+              child: const Icon(
+                Icons.favorite_outline,
+                color: Colors.white,
+                size: 46,
+              ),
             ),
             const SizedBox(height: 24),
             Text(
               'MedTime Plus',
               style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    color: AppColors.text,
-                    fontWeight: FontWeight.w900,
-                  ),
+                color: AppColors.text,
+                fontWeight: FontWeight.w900,
+              ),
             ),
             const SizedBox(height: 8),
             const Text(
@@ -144,8 +183,10 @@ class _SplashContent extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 3),
               ),
               const SizedBox(height: 14),
-              const Text('Preparing your reminders...',
-                  style: TextStyle(color: AppColors.muted, fontSize: 12)),
+              const Text(
+                'Preparing your reminders...',
+                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
             ],
           ],
         ),

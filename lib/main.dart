@@ -4,6 +4,7 @@ import 'routes/app_routes.dart';
 import 'screens/add_medicine_screen.dart';
 import 'screens/appointments_screen.dart';
 import 'screens/doctors_screen.dart';
+import 'screens/emergency_card_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/interaction_checker_screen.dart';
@@ -49,6 +50,7 @@ class MedTimePlusApp extends StatelessWidget {
         AppRoutes.appointments: (_) => const AppointmentsScreen(),
         AppRoutes.interactionChecker: (_) => const InteractionCheckerScreen(),
         AppRoutes.report: (_) => const ReportScreen(),
+        AppRoutes.emergencyCard: (_) => const EmergencyCardScreen(),
       },
     );
   }

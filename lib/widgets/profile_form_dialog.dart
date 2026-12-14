@@ -33,6 +33,8 @@ class _ProfileFormDialogState extends State<_ProfileFormDialog> {
   late final TextEditingController _emailController;
   late final TextEditingController _ageController;
   late final TextEditingController _relationController;
+  late final TextEditingController _bloodGroupController;
+  late final TextEditingController _emergencyContactController;
   String? _error;
 
   bool get _isEditing => widget.profile != null;
@@ -43,8 +45,16 @@ class _ProfileFormDialogState extends State<_ProfileFormDialog> {
     final profile = widget.profile;
     _nameController = TextEditingController(text: profile?.name ?? '');
     _emailController = TextEditingController(text: profile?.email ?? '');
-    _ageController = TextEditingController(text: profile?.age?.toString() ?? '');
+    _ageController = TextEditingController(
+      text: profile?.age?.toString() ?? '',
+    );
     _relationController = TextEditingController(text: profile?.relation ?? '');
+    _bloodGroupController = TextEditingController(
+      text: profile?.bloodGroup ?? '',
+    );
+    _emergencyContactController = TextEditingController(
+      text: profile?.emergencyContact ?? '',
+    );
   }
 
   @override
@@ -53,6 +63,8 @@ class _ProfileFormDialogState extends State<_ProfileFormDialog> {
     _emailController.dispose();
     _ageController.dispose();
     _relationController.dispose();
+    _bloodGroupController.dispose();
+    _emergencyContactController.dispose();
     super.dispose();
   }
 
@@ -66,6 +78,8 @@ class _ProfileFormDialogState extends State<_ProfileFormDialog> {
     }
     final email = _emailController.text.trim();
     final relation = _relationController.text.trim();
+    final bloodGroup = _bloodGroupController.text.trim();
+    final emergencyContact = _emergencyContactController.text.trim();
     Navigator.pop(
       context,
       UserProfile(
@@ -74,8 +88,8 @@ class _ProfileFormDialogState extends State<_ProfileFormDialog> {
         email: email.isEmpty ? null : email,
         age: age,
         relation: relation.isEmpty ? null : relation,
-        emergencyContact: widget.profile?.emergencyContact,
-        bloodGroup: widget.profile?.bloodGroup,
+        emergencyContact: emergencyContact.isEmpty ? null : emergencyContact,
+        bloodGroup: bloodGroup.isEmpty ? null : bloodGroup,
         createdAt: widget.profile?.createdAt ?? DateTime.now(),
       ),
     );
@@ -115,6 +129,22 @@ class _ProfileFormDialogState extends State<_ProfileFormDialog> {
                 decoration: const InputDecoration(
                   labelText: 'Relation (optional)',
                   hintText: 'Self, mother, child...',
+                ),
+              ),
+              TextFormField(
+                controller: _bloodGroupController,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'Blood group (optional)',
+                  hintText: 'A+, O-, ...',
+                ),
+              ),
+              TextFormField(
+                controller: _emergencyContactController,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Emergency contact (optional)',
+                  hintText: 'Name and/or phone number',
                 ),
               ),
               if (_error != null) ...[
