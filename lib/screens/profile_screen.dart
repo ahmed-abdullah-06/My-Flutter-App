@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../debug/demo_data_seeder.dart';
 import '../models/user_model.dart';
 import '../routes/app_routes.dart';
 import '../services/app_lock_service.dart';
@@ -275,6 +276,80 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     } catch (error) {
       if (mounted) _showMessage('Could not restore backup: $error');
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _loadDemoData() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Load demo data?'),
+        content: const Text(
+          'This adds demo profiles, medicines, dose history, vitals, symptoms, '
+          'doctors and appointments for manual testing. It does not change your '
+          'existing profiles unless you tap Clear demo data later. Debug builds only.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Load demo data'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _working = true);
+    try {
+      await DemoDataSeeder().load();
+      if (mounted) {
+        setState(_reload);
+        _showMessage('Demo data loaded (Ahmed is now active).');
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Could not load demo data: $error');
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _clearDemoData() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear demo data?'),
+        content: const Text(
+          'This removes the demo profiles (Ahmed, Abdullah Khan, Empty Test) and '
+          'their data. Your other profiles are not removed. Debug builds only.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Clear demo data'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    setState(() => _working = true);
+    try {
+      await DemoDataSeeder().clear();
+      if (mounted) {
+        setState(_reload);
+        _showMessage('Demo data cleared.');
+      }
+    } catch (error) {
+      if (mounted) _showMessage('Could not clear demo data: $error');
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -806,6 +881,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ],
                 ),
               ),
+              if (kDebugMode) ...[
+                const SizedBox(height: 18),
+                const Text(
+                  'DEBUG TOOLS',
+                  style: TextStyle(
+                    color: Color(0xFF667085),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(
+                          Icons.science_outlined,
+                          color: Color(0xFF2459A9),
+                        ),
+                        title: const Text('Load demo data'),
+                        subtitle: const Text(
+                          'Add sample profiles, medicines, history and vitals',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _working ? null : _loadDemoData,
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(
+                          Icons.cleaning_services_outlined,
+                          color: Color(0xFFDC5555),
+                        ),
+                        title: const Text('Clear demo data'),
+                        subtitle: const Text(
+                          'Remove demo profiles only (keeps your real data)',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _working ? null : _clearDemoData,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           );
         },
